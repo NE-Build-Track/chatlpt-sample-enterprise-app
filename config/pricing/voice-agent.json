@@ -1,0 +1,6 @@
+{
+  "currency": "USD",
+  "per_minute": "0.06",
+  "effective_date": "2026-12-08",
+  "source": "ChatLPT's own list price for a voice call, per second of the call's live time (plan 09 step 4). A placeholder the owner must confirm before rollout; the network's cost is read from the engine (D29)."
+}

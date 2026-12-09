@@ -16,6 +16,7 @@ from chatlpt.contracts import (
     ToolCall,
     UsageRecord,
     User,
+    VoiceCall,
 )
 from chatlpt.utils import utc
 
@@ -92,6 +93,7 @@ def message_from(row: Mapping[Any, Any], images: Sequence[GeneratedImage] = ()) 
         else UUID(row["continues_message_id"]),
         dropped_turns=row["dropped_turns"],
         error=row["error"],
+        voice_call_id=None if row["voice_call_id"] is None else UUID(row["voice_call_id"]),
         created_at=utc(row["created_at"]),
     )
 
@@ -122,6 +124,7 @@ def message_values(message: Message) -> dict[str, Any]:
         else str(message.continues_message_id),
         "dropped_turns": message.dropped_turns,
         "error": message.error,
+        "voice_call_id": None if message.voice_call_id is None else str(message.voice_call_id),
         "created_at": message.created_at,
     }
 
@@ -216,3 +219,39 @@ def model_info_from(row: Mapping[Any, Any]) -> ModelInfo:
         max_model_len=row["max_model_len"],
         observed_at=utc(row["observed_at"]),
     )
+
+
+def voice_call_from(row: Mapping[Any, Any]) -> VoiceCall:
+    return VoiceCall(
+        id=UUID(row["id"]),
+        user_id=UUID(row["user_id"]),
+        conversation_id=UUID(row["conversation_id"]),
+        state=row["state"],
+        ending=row["ending"],
+        session_id=None if row["session_id"] is None else UUID(row["session_id"]),
+        max_duration_s=row["max_duration_s"],
+        voice=row["voice"],
+        first_audio_ms=row["first_audio_ms"],
+        retail=_money(row["retail_usd"]),
+        created_at=utc(row["created_at"]),
+        live_at=None if row["live_at"] is None else utc(row["live_at"]),
+        ended_at=None if row["ended_at"] is None else utc(row["ended_at"]),
+    )
+
+
+def voice_call_values(call: VoiceCall) -> dict[str, Any]:
+    return {
+        "id": str(call.id),
+        "user_id": str(call.user_id),
+        "conversation_id": str(call.conversation_id),
+        "state": call.state,
+        "ending": call.ending,
+        "session_id": None if call.session_id is None else str(call.session_id),
+        "max_duration_s": call.max_duration_s,
+        "voice": call.voice,
+        "first_audio_ms": call.first_audio_ms,
+        "retail_usd": None if call.retail is None else str(call.retail.amount),
+        "created_at": call.created_at,
+        "live_at": call.live_at,
+        "ended_at": call.ended_at,
+    }

@@ -8,11 +8,13 @@ as base64 inside the answer, and no URL.
 import base64
 import binascii
 import json
+import logging
 from typing import Any
 from uuid import UUID
 
 from livepeer_builder import (
     ActorApi,
+    ActorContext,
     EngineError,
     JobFailed,
     JobRequest,
@@ -23,8 +25,11 @@ from livepeer_builder import (
     ProviderUnavailable,
 )
 
-from chatlpt.adapters.engine import actor_for, failure_from
+from chatlpt.adapters.engine import failure_from
+from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
+
+_LOG = logging.getLogger(__name__)
 
 
 class EngineImageResult:
@@ -52,8 +57,9 @@ class EngineImageResult:
 class EngineImages:
     """The ImageBackend: one buffered ``jobs.run`` per picture on the fal FLUX app (D25)."""
 
-    def __init__(self, engine: ActorApi, *, app: str, max_attempts: int = 2) -> None:
+    def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
+        self._actors = actors
         self.app = app
         self._max_attempts = max_attempts
 
@@ -75,16 +81,16 @@ class EngineImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
-        data, job_id, orchestrator_url = await _run(self._engine, user_id, request)
+        data, job_id, orchestrator_url = await _run(self._engine, await self._actors.payer(user_id), request)
         return EngineImageResult(data, job_id, orchestrator_url)
 
 
 async def _run(
-    engine: ActorApi, user_id: UUID, request: JobRequest
+    engine: ActorApi, actor: ActorContext, request: JobRequest
 ) -> tuple[dict[str, Any], UUID | None, str | None]:
     """One paid job: its JSON answer, its id and the orchestrator that ran it, or the app's own error."""
     try:
-        result = await engine.jobs.run(actor_for(user_id), request)
+        result = await engine.jobs.run(actor, request)
     except JobFailed as exc:
         raise failure_from(exc) from exc
     except (NoCapacity, NotProvisioned, ProviderUnavailable) as exc:
@@ -160,8 +166,9 @@ class OpenAIImageResult:
 class EngineOpenAIImages:
     """The ImageBackend for a runner that speaks ``openai.images.v1`` (D30)."""
 
-    def __init__(self, engine: ActorApi, *, app: str, max_attempts: int = 2) -> None:
+    def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
+        self._actors = actors
         self.app = app
         self._max_attempts = max_attempts
 
@@ -192,5 +199,28 @@ class EngineOpenAIImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
-        data, job_id, orchestrator_url = await _run(self._engine, user_id, request)
+        actor = await self._actors.payer(user_id)
+        try:
+            data, job_id, orchestrator_url = await _run(self._engine, actor, request)
+        except ReplyFailed as exc:
+            if not _refused_input(exc):
+                raise
+            # shortcut: ai1's runner answers 400 to a first request and draws the same one next (9 December
+            # 2026), so one refusal is asked again under its own ref; remove when the runner is fixed
+            _LOG.warning(
+                "image refused, asked again",
+                extra={
+                    "event": "images.refused_retry",
+                    "job_id": None if exc.job_id is None else str(exc.job_id),
+                },
+            )
+            again = request.model_copy(update={"operation_ref": f"{operation_ref}:again"})
+            data, job_id, orchestrator_url = await _run(self._engine, actor, again)
         return OpenAIImageResult(data, job_id, orchestrator_url)
+
+
+def _refused_input(exc: ReplyFailed) -> bool:
+    """The runner answered 400 and certainly did no work: a timeout or an uncertain job is not asked again."""
+    cause = exc.__cause__
+    failure = cause.job.failure if isinstance(cause, JobFailed) else None
+    return failure is not None and failure.status_code == 400 and not exc.uncertain

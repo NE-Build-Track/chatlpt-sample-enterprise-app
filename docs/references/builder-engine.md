@@ -1,6 +1,15 @@
 # livepeer-builder (embedded)
 
-Pinned to tag **`v0.2.0`** of `NE-Build-Track/livepeer-builder-core`, commit `28ae6a9` (2026-11-11, the
+Pinned to **`releases/m4`** of `NE-Build-Track/livepeer-builder-core` at commit `012a5e6` (2026-12-08, plan
+09 step 0; `v0.3.0rc2` plus the session routes, the WebSocket relay, the REST contract and MCP). What it
+changes for ChatLPT: `per_actor` is the only payment mode (builder-core D82), so each user is allotted an
+allocation from the tenant's grant (D31); the tenant is named by its grant's id and `ActorContext` carries
+`tenant_id`, not `application_id` (D83); persistent sessions (`ActorApi.sessions`: `open`, `forward`,
+`connect`, `close`; ISS-27, D70) reserve a persistent runner and relay its WebSocket; a job never reaches
+a persistent runner; a runner priced in `tokens` is refused before signing (the signer takes a ceiling in
+`wei` per `seconds` or `fixed` only). Engine migrations `0012` to `0022` run at startup; `lpb backup`,
+`verify` and `restore` cover the upgrade ([RELIABILITY](../RELIABILITY.md#upgrading-the-engine)).
+Before that `releases/m4` at `719378f` (17 November 2026), and before that tag **`v0.2.0`**, commit `28ae6a9` (2026-11-11, the
 M3 release; builder-core #116 step 1). Since `1514212` it reads runners only from livepeer/node's
 `/discovery` document at the required `LPB_DISCOVERY_URL`, and `lpb discovery`, `livepeer_builder.discovery`
 and `StaticDiscoverySource` are gone (#95, #96, D63); `Runner` has no `runner_id`, `rate` or `rate_error`
@@ -40,14 +49,16 @@ lifecycle fixes, D34–D39), `973ac57`
 | Need | Engine API | Notes |
 | --- | --- | --- |
 | Build and start | `BuilderEngine.create(engine_settings, decorate=...)`, `await engine.start()` | `engine_settings` is an `EngineSettings` value; the CLI reads it from `LPB_*` ([payment-stack](payment-stack.md)). We type the engine as `ActorApi` |
-| Who is calling | `ActorContext(actor_id, application_id="chatlpt", permissions={discover, jobs.run, jobs.read, costs.read})` | Built by our runtime; no engine key for users |
+| Who is calling | `ActorContext(actor_id, tenant_id=CHATLPT_TENANT_ID, permissions={discover, jobs.run, jobs.read, costs.read})` | `adapters/engine_actors.py`; no engine key for users |
+| Paying for a user | `engine.payments.allot(tenant_admin, AllotRequest(tenant_id, actor_id, amount, operation_ref="chatlpt-allot-<user>"))` | Once, before the user's first paid call; a repeat is answered from the engine's ledger (D31) |
 | Offerings | `engine.discovery` snapshot / offerings | Filtered to the chat app on approved orchestrators |
 | A reply | `engine.jobs.streaming.stream(actor, JobRequest(app="blueclaw/chat/qwen3.8-27b", path="/v1/chat/completions", payload={..., "stream": true, "stream_options": {"include_usage": true}}, operation_ref=..., max_attempts=..., timeout_s=..., idle_timeout_s=...))` | A `JobStream` of SSE bytes. `jobs.streaming` is `None` when the transport cannot stream; then `jobs.run` |
 | Model limits | the same, `method="GET"`, `path="/v1/models"` | Billed per second (tiny); cached (D14) |
 | Token usage | `engine.jobs.report_usage(actor, job_id, {"prompt_tokens": n, ...})` | Once per job, owner only, succeeded jobs only |
 | Network cost of a job | `engine.costs.for_job(actor, job_id)`, each time it is shown (D29) | `pending` while the job runs and until Batteries reports, never `none` for a paid job; then `delivered`, `failed_after_payment`, `uncertain`; `none` = the job ended and nothing was paid ($0). A delivered reply shows `billable` (the delivered attempt) and, as `failed`, what the attempts it failed over from cost; the conversation adds that to its failed spend, as the account summary does |
 | A user's network totals | `engine.costs.summary(actor, start, end)` | By class; `jobs_pending` beside the totals. Running and just-finished jobs count as `pending` straight away; a finished job's cost settles within one engine cost-sync cycle (30 s) |
-| Allowance | `engine.payments.allowance(actor)` | The shared allocation's granted/spent/available |
+| Allowance | `engine.payments.allowance(actor)` | The user's own allocation's granted/spent/available |
+| A voice call (plan 09, D32) | `engine.sessions.open(actor, SessionRequest(app="live/voice-agent", operation_ref="chatlpt-voice-<call>", max_duration_s, idle_timeout_s, keepalive_path="/healthz", relay="verbatim"))`, then `sessions.forward(actor, id, POST /session)` for the runner's ephemeral secret, `sessions.connect(actor, id, GET /realtime, subprotocols=["realtime", "openai-insecure-api-key.<secret>"])`, and `sessions.close(actor, id)` | `adapters/engine_voice.py`. The engine reserves, funds, renews and keeps the runner alive; the runner's address never leaves it. A repeated `operation_ref` with the same request returns the same session, with another request `OperationConflict`. `sessions.open` needs `jobs.run`; the session's id is its job's (mode `session`), so `costs.for_job` prices it. Endings: `closed`, `idle`, `max_duration`, `released`, `funding_stopped`, `engine_stopped`, `interrupted`, `open_failed` |
 
 ## Behavior to design around
 
@@ -57,12 +68,13 @@ lifecycle fixes, D34–D39), `973ac57`
 - **The engine's own paid call (builder-core D53, D54, from `2134e29`):** the engine answers the 402 and signs through the SDK's signer client; it no longer uses the SDK's `on_payment_session`. It stores each manifest before asking the signer (`unknown`), then `paid` or `unpaid`. A signer that gives no answer leaves the job `uncertain` and its cost `pending` until usage settles it, never `none` at $0. Runner TLS is verified with the process trust store: a runner with a self-signed certificate is `unreachable`, unpaid, and the engine fails over. A missing payload is sent as `{}`.
 - **Failover, also after payment (builder-core D52, D55).** A runner that refuses (503, 404, 409, or a refused payment) fails over, also after payment, but then only to another orchestrator and at most `LPB_MAX_PAID_ATTEMPTS` (2) times. A charge the reply failed over from is `failed_after_payment`; `JobCost.billable` is the delivered part only. A paid timeout or lost connection leaves the job `uncertain`.
 - **Why a payment failed (builder-core D58, from `1514212`).** A `payment` failure carries `Failure.reason`: `allowance_exhausted` (the signer's 402), `not_authorized` (401 or 403), `signer_unavailable` (never reached), or `signer_unknown` on a `payment_unknown` failure, which ends the job `uncertain` because the signer may have charged. `Failure.body` never holds the signer's text. `failure_from` (`adapters/engine.py`) shows the first three in the user's words, saying who can fix it.
-- **`per_application` mode** needs `LPB_SHARED_PAYMENT_KEY` and `LPB_SHARED_ALLOCATION_ID`; jobs still carry `actor_id`.
+- **`per_actor` is the only mode (builder-core D82).** A job for a user with no allocation fails `not_provisioned` before payment; `EngineActors.payer` allots first. `LPB_SECRET_KEY` is required: the engine keeps each user's payment key in its secret store.
+- **Records from before the upgrade keep tenant `chatlpt`.** Migration `0014` renamed the column and kept its value, and the tenant is now the grant's id, so a message paid before the upgrade shows its network cost as unknown (T9).
 - **No operator token.** `LPB_BATTERIES_OPERATOR_TOKEN` only turns on the engine's grant desk
   (`engine.payments.grants`); ChatLPT never lists or creates grants, so it leaves it unset.
 - **Money is `Decimal`.** A cost status of `none` means no attempt was paid: a settled $0 (D29).
 - **One engine process per database.** Fine: one container.
-- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (15 s) and is stale after three misses.
+- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (5 s in `deploy/compose.yaml`; builder-core's default is 15 s) and is stale after three misses. `livepeer-discovery` refreshes every 5 s too. Advertised capacity is the only way the engine learns a persistent runner is free again: the orchestrator frees a voice slot within a second of a hang-up, and the next call is refused `busy` until both refreshes have seen it, so these two intervals bound that wait (about 10 s).
 - **Discovery is livepeer/node's contract (builder-core D63, from `v0.2.0`).** `LPB_DISCOVERY_URL` is
   required: `EngineSettings` does not build without it, so `engine_settings_from_env` returns None and
   the app runs with chat off, as it does without a signer. The stack points it at livepeer/node's

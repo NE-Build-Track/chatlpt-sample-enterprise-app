@@ -27,6 +27,10 @@ from chatlpt.contracts import (
     UsageRecord,
     UsageTotals,
     User,
+    VoiceCall,
+    VoiceEnding,
+    VoicePriceTable,
+    VoiceSetup,
     WholesaleCost,
 )
 
@@ -261,7 +265,69 @@ class ModelInfoCache(Protocol):
     async def put_model_info(self, info: ModelInfo) -> None: ...
 
 
-class AppStore(UserStore, ConversationStore, UsageLedger, ModelInfoCache, ImageRepo, Protocol):
+# -- voice (plan 09, D32) --------------------------------------------------------------------------------
+
+
+class VoiceLink(Protocol):
+    """One open, paid conversation with the voice runner: OpenAI Realtime events as JSON text frames."""
+
+    @property
+    def session_id(self) -> UUID: ...  # the engine's session, which is its job
+
+    @property
+    def ending(self) -> VoiceEnding | None: ...  # how the runner's side ended, once ``receive`` answered None
+
+    async def receive(self) -> str | None: ...  # the runner's next event; None once it is closed
+
+    async def send(self, event: str) -> None: ...
+
+    async def close(self) -> None: ...  # ends the session: funding stops, the runner hangs up. Idempotent
+
+
+class VoiceBackend(Protocol):
+    """The network's persistent voice runner, reserved for one user and one call."""
+
+    app: str
+
+    def ready(self) -> tuple[bool, str | None]: ...
+
+    async def open(self, user_id: UUID, call_id: UUID, setup: VoiceSetup) -> VoiceLink: ...  # VoiceRefused
+
+    async def close(self, user_id: UUID, session_id: UUID) -> None: ...  # a session left by a restart
+
+
+class ClientSocket(Protocol):
+    """The browser's side of a call, as the HTTP layer hands it to the service."""
+
+    async def receive(self) -> str | None: ...  # the next text frame; None once the browser left
+
+    async def send(self, event: str) -> None: ...  # never raises: a frame to a browser that left is dropped
+
+    async def close(self, code: int, reason: str) -> None: ...  # idempotent; never raises
+
+    @property
+    def restarting(self) -> bool: ...  # the socket was closed by this server's own shutdown, not the browser
+
+
+class VoiceCallStore(Protocol):
+    async def add_call(self, call: VoiceCall) -> None: ...
+
+    async def update_call(self, call: VoiceCall) -> None: ...
+
+    async def get_call(self, call_id: UUID) -> VoiceCall | None: ...
+
+    async def active_calls(self, user_id: UUID | None = None) -> list[VoiceCall]: ...  # starting or live
+
+    async def voice_seconds(self, user_id: UUID, since: datetime) -> int: ...  # live seconds of ended calls
+
+
+class VoicePriceSource(Protocol):
+    def table(self) -> VoicePriceTable: ...
+
+
+class AppStore(
+    UserStore, ConversationStore, UsageLedger, ModelInfoCache, ImageRepo, VoiceCallStore, Protocol
+):
     """Every app-owned record, behind one interface. SQL implementation: chatlpt.store."""
 
     async def close(self) -> None: ...

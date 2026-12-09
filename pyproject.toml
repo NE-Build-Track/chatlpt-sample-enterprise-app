@@ -15,6 +15,7 @@ dependencies = [
     "pydantic[email]>=2.7",
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    "websockets>=14",  # uvicorn serves the voice call's same-origin WebSocket with it (plan 09)
     "itsdangerous>=2.2",
     "sqlalchemy[asyncio]>=2.0.30",
     "alembic>=1.13",
@@ -22,9 +23,9 @@ dependencies = [
     "argon2-cffi>=23.1",
     "authlib>=1.3",
     "httpx>=0.27",
-    # D2: the hardened releases/m4 at 719378f (17 November 2026; v0.2.0 at 28ae6a9 plus the hardening
-    # tickets #112 to #115). It has no tag yet. Pinned by commit, so the lock cannot move.
-    "livepeer-builder @ git+https://github.com/NE-Build-Track/livepeer-builder-core.git@719378fef583a70f2321f0de5dcf8553df978667",
+    # D2: releases/m4 at 012a5e6 (verified 2026-12-08 for plan 09: persistent sessions and the WebSocket
+    # relay, ISS-27; per-actor payment, D31). It has no tag yet. Pinned by commit, so the lock cannot move.
+    "livepeer-builder @ git+https://github.com/NE-Build-Track/livepeer-builder-core.git@012a5e6495d2df721f0898a4c4a2c22349b2ce35",
 ]
 
 [project.scripts]

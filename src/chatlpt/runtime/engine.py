@@ -4,7 +4,6 @@ import dataclasses
 import logging
 
 from livepeer_builder import BuilderEngine, EngineParts, EngineSettings
-from pydantic import ValidationError
 
 from chatlpt.adapters.discovery import FilteredDiscovery
 from chatlpt.protocols import Clock
@@ -15,16 +14,12 @@ _LOG = logging.getLogger(__name__)
 def engine_settings_from_env() -> EngineSettings | None:
     """The embedded engine's settings from ``LPB_*`` variables, for the CLI's composition root.
 
-    None when ``LPB_DISCOVERY_URL`` is unset and every other setting is valid. The engine requires that
-    URL (builder-core D63); without it ChatLPT runs without an engine, as it does without a signer. Any
-    other invalid setting still raises.
+    None when ``LPB_DISCOVERY_URL`` is unset and every other setting is valid. An engine that runs jobs
+    requires that URL (builder-core D63); without it ChatLPT runs without an engine, as it does without a
+    signer. Any other invalid setting still raises.
     """
-    try:
-        return EngineSettings.from_env()
-    except ValidationError as error:
-        if [(e["type"], e["loc"]) for e in error.errors()] == [("missing", ("discovery_url",))]:
-            return None
-        raise
+    settings = EngineSettings.from_env()
+    return settings if settings.discovery_url is not None else None
 
 
 async def build_engine(
@@ -52,7 +47,6 @@ async def build_engine(
         "engine built",
         extra={
             "event": "engine.built",
-            "allocation_mode": settings.allocation_mode,
             "apps": sorted(apps),
             "hosts": sorted(approved_hosts),
         },

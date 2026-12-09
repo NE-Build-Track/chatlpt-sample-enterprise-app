@@ -66,7 +66,7 @@ class WholesaleCost(Contract):
         return cls(status="pending")
 
 
-LedgerKind = Literal["chat", "image"]
+LedgerKind = Literal["chat", "image", "voice"]
 
 
 class ImagePriceTable(Contract):
@@ -124,4 +124,5 @@ class UsageTotals(Contract):
     wholesale: Money
     wholesale_pending: int
     images: int = 0
+    voice_calls: int = 0
     wholesale_failed: Money = Money(amount=Decimal(0), currency="USD")

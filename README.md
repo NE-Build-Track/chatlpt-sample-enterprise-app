@@ -75,8 +75,8 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Assumption | Decision |
 | --- | --- |
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
-| builder-core is pinned to tag `v0.2.0` at `28ae6a9` (the M3 release: livepeer/node's discovery contract, repeat-safe commands, distinct payment failures, paged job history) | D2 |
-| One shared application payment key; the app tracks tokens per user; both books are kept | D3 |
+| builder-core is pinned to `releases/m4` at `012a5e6` (persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant) | D2 |
+| Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
 | Four approved orchestrators run the chat app today | D8 |
@@ -166,7 +166,7 @@ cd deploy
 python3 init-secrets.py                      # Batteries creds, engine token, webhook, Kafka users
 # add, mode 0600: secrets/rpc-url, secrets/keystore.json, secrets/keystore-password
 docker compose up -d clearinghouse signer discovery
-./first-run.sh                               # grant + shared allocation key → .env
+./first-run.sh                               # ChatLPT's grant → CHATLPT_TENANT_ID in .env
 docker compose up -d chatlpt
 ```
 
@@ -192,11 +192,13 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`fal`, or `openai` for the `openai.images.v1` profile, D30), where files live, how long, and the vendor's price table |
 | `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
-| `LPB_*` | The embedded engine: signer, Batteries, shared key, database. See [payment-stack](docs/references/payment-stack.md) |
+| `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
+| `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
+| `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
 
 ## Streaming
 
-Replies stream token by token through the engine's `jobs.stream`, from builder-core `v0.2.0`
+Replies stream token by token through the engine's `jobs.stream` (builder-core `v0.2.0` onward)
 (the generic design is in
 [docs/design-docs/streaming-through-the-engine.md](docs/design-docs/streaming-through-the-engine.md)).
 The buffered adapter remains for an engine without `jobs.stream`; it still needs an engine that accepts

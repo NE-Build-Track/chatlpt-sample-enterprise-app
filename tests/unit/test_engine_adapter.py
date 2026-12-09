@@ -123,7 +123,7 @@ def _failed_job(
     job = Job(
         id=uuid4(),
         actor_id="u",
-        application_id="chatlpt",
+        tenant_id="grant-1",
         operation_ref=None,
         mode="immediate",
         app="a",
@@ -166,15 +166,15 @@ def test_a_payment_failure_says_why_in_the_users_words() -> None:
     ChatLPT and who can fix it, not the engine's words."""
     spent = failure_from(_failed_job("payment", payment_sent=False, reason="allowance_exhausted"))
     assert isinstance(spent, ChatUnavailable)
-    assert str(spent) == "ChatLPT's network allowance is used up. An admin needs to fund it."
+    assert str(spent) == "Your network allowance is used up. An admin needs to top it up."
     refused = failure_from(_failed_job("payment", payment_sent=False, reason="not_authorized"))
-    assert str(refused) == "The payment service refused ChatLPT's payment key. An admin needs to check it."
+    assert str(refused) == "The payment service refused your payment key. An admin needs to check it."
     down = failure_from(_failed_job("payment", payment_sent=False, reason="signer_unavailable"))
     assert str(down) == "The payment service is unreachable. Try again shortly."
     # After a paid attempt it failed over from, the reply still fails with its job, in the same words.
     paid = failure_from(_failed_job("payment", payment_sent=True, reason="allowance_exhausted"))
     assert isinstance(paid, ReplyFailed) and paid.job_id is not None
-    assert str(paid) == "ChatLPT's network allowance is used up. An admin needs to fund it."
+    assert str(paid) == "Your network allowance is used up. An admin needs to top it up."
     # No reason: the engine's words, as before.
     assert str(failure_from(_failed_job("payment", payment_sent=False))) == "payment happened"
 

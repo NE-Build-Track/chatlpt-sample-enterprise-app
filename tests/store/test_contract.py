@@ -215,3 +215,57 @@ async def test_images_round_trip_group_and_expire(app_store: AppStore) -> None:
     expired = await app_store.get_image(image.id)
     assert expired is not None and expired[0].expired
     assert await app_store.images_older_than(NOW + timedelta(days=1)) == []
+
+
+async def test_voice_calls_and_their_spoken_messages(app_store: AppStore) -> None:
+    from chatlpt.contracts import VoiceCall
+
+    alice = user()
+    await app_store.create_user(alice, None)
+    conversation = Conversation(id=uuid4(), user_id=alice.id, title="t", created_at=NOW, updated_at=NOW)
+    await app_store.create_conversation(conversation)
+    call = VoiceCall(
+        id=uuid4(),
+        user_id=alice.id,
+        conversation_id=conversation.id,
+        state="starting",
+        max_duration_s=120,
+        voice="af_heart",
+        created_at=NOW,
+    )
+    await app_store.add_call(call)
+    assert await app_store.get_call(call.id) == call
+    assert [c.id for c in await app_store.active_calls(alice.id)] == [call.id]
+    assert await app_store.active_calls(uuid4()) == []
+    ended = call.model_copy(
+        update={
+            "state": "ended",
+            "ending": "funding_stopped",
+            "session_id": uuid4(),
+            "live_at": NOW,
+            "ended_at": NOW + timedelta(seconds=42),
+            "first_audio_ms": 900,
+            "retail": Money(amount=Decimal("0.042")),
+        }
+    )
+    await app_store.update_call(ended)
+    assert await app_store.get_call(call.id) == ended
+    assert await app_store.active_calls() == []
+    assert await app_store.voice_seconds(alice.id, NOW - timedelta(hours=1)) == 42
+    assert await app_store.voice_seconds(alice.id, NOW + timedelta(seconds=1)) == 0
+    spoken = Message(
+        id=uuid4(),
+        conversation_id=conversation.id,
+        role="assistant",
+        content="The capital of France is Paris.",
+        voice_call_id=call.id,
+        created_at=NOW,
+    )
+    await app_store.add_message(spoken)
+    cut = spoken.model_copy(update={"content": "The capital of", "finish_reason": "interrupted"})
+    await app_store.update_message(cut)
+    loaded = await app_store.get_message(spoken.id)
+    assert loaded is not None and loaded.voice_call_id == call.id
+    assert (loaded.content, loaded.finish_reason) == ("The capital of", "interrupted")
+    await app_store.delete_conversation(conversation.id)  # the call's row outlives it, as the ledger does
+    assert await app_store.get_call(call.id) == ended

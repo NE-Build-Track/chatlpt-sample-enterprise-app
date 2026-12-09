@@ -65,6 +65,20 @@ engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network co
 Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrations run at startup
 (`CHATLPT_AUTO_MIGRATE`, default on) or explicitly with `chatlpt migrate`.
 
+### Upgrading the engine
+
+Before moving the builder-core pin across engine migrations (to `releases/m4`: `0007` to `0022`), with
+the app stopped:
+
+1. `lpb backup /data/livepeer-builder.pre-<rev>.db` and copy `chatlpt.db` beside it.
+2. `lpb verify /data/livepeer-builder.pre-<rev>.db` must print the old revision.
+3. Start the new image; migrations run at startup. `lpb revision` must say `up_to_date: true`.
+4. To roll back: stop the app, run the old image's `lpb restore --yes <backup>`, put the old `chatlpt.db`
+   back, and start the old image.
+
+Rehearsed on 8 December 2026 on a copy of a dev database at `0006` with 47 jobs: `0006` → `0022` kept
+every job and attempt; the backup verified at `0006` and restored to `0006`.
+
 ## Failure modes a user can see
 
 | What happened | What the UI says |
@@ -73,6 +87,11 @@ Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrat
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
 | Timeout after payment | The reply is marked uncertain; its network cost shows once the engine has it, and counts as failed network spend. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
+| Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`; nothing is paid. |
+| Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |
+| Voice: the call reaches its cap, or today's voice time | Ends `max_duration` or `quota`; silence counts. |
+| Voice: the browser drops | Ends `disconnected`; the session is closed at once, so funding stops. |
+| Voice: ChatLPT restarts | On a clean stop uvicorn closes every browser socket with `1012` before the app's shutdown runs; the relay reads `1012` as the server's own stop, ends the call `engine_stopped` and closes its session. The browser gets no `chatlpt.ended` frame and shows the ending from the close code. A crash leaves the row `live`; the next start ends it `abandoned` (billed from live to the restart, at most the cap, T11), and the engine recovers the session as `interrupted`. Both seen live on 2026-12-08. A session close that fails is logged and the call still ends, so the user is never left `busy`. |
 | Engine not configured (dev without the stack) | `/readyz` degraded; chat disabled with a banner. |
 
 ## Per-worktree boot

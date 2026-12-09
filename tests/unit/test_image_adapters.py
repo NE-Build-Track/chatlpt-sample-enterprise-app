@@ -8,12 +8,13 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from livepeer_builder import JobRequest, Runner
-from livepeer_builder.testing import Fails, FakeEngine, Reply, runner
+from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
 
 from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.errors import ChatUnavailable, InvalidRequest, ReplyFailed
+from tests.unit.engine_payments import engine_actors
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE_APP = "comfystream/fal-flux-schnell"
@@ -80,7 +81,7 @@ async def test_engine_images_runs_the_job_and_parses_the_result() -> None:
             }
         )
     )
-    images = EngineImages(engine, app=IMAGE_APP)
+    images = EngineImages(engine, engine_actors(), app=IMAGE_APP)
     assert images.ready() == (True, None)
     result = await images.generate(UUID(int=1), "a fox", "portrait_4_3", operation_ref="img-1")
     assert (result.url, result.width, result.height, result.seed, result.flagged) == (
@@ -98,13 +99,15 @@ async def test_engine_images_runs_the_job_and_parses_the_result() -> None:
 
 
 async def test_engine_images_errors() -> None:
-    empty = EngineImages(image_engine(Reply(data={"output": {"images": []}})), app=IMAGE_APP)
+    empty = EngineImages(image_engine(Reply(data={"output": {"images": []}})), engine_actors(), app=IMAGE_APP)
     with pytest.raises(ReplyFailed, match="no image"):
         await empty.generate(UUID(int=1), "p", "square", operation_ref="a")
-    refused = EngineImages(image_engine(Fails(kind="no_offering", message="none")), app=IMAGE_APP)
+    refused = EngineImages(
+        image_engine(Fails(kind="no_offering", message="none")), engine_actors(), app=IMAGE_APP
+    )
     with pytest.raises(ChatUnavailable):
         await refused.generate(UUID(int=1), "p", "square", operation_ref="b")
-    assert EngineImages(image_engine(Reply(), runners=()), app=IMAGE_APP).ready()[0] is False
+    assert EngineImages(image_engine(Reply(), runners=()), engine_actors(), app=IMAGE_APP).ready()[0] is False
 
 
 # -- the openai.images.v1 profile: a WIDTHxHEIGHT size in, base64 PNGs in the answer, no URL ----------
@@ -134,7 +137,7 @@ def openai_engine(reply: Reply | Fails, *, runners: tuple[Runner, ...] = (OPENAI
 
 async def test_openai_images_asks_in_the_profile_s_words_and_reads_the_png() -> None:
     engine = openai_engine(answer(png(768, 1024)))
-    images = EngineOpenAIImages(engine, app=OPENAI_APP)
+    images = EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP)
     assert images.ready() == (True, None)
     result = await images.generate(UUID(int=1), "a fox", "portrait_4_3", operation_ref="img-1")
     request: JobRequest = engine.jobs.requests[0][1]
@@ -161,7 +164,7 @@ async def test_openai_images_asks_in_the_profile_s_words_and_reads_the_png() -> 
 async def test_openai_images_sends_every_preset_as_the_one_size_the_runner_takes(preset: str) -> None:
     """On 18 November 2026 ai1's runner drew 512x512 and answered 400, and charged, for 1024x768."""
     engine = openai_engine(answer(png(512, 512)))
-    result = await EngineOpenAIImages(engine, app=OPENAI_APP).generate(
+    result = await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
         UUID(int=1), "p", preset, operation_ref="a"
     )
     payload = engine.jobs.requests[0][1].payload
@@ -181,7 +184,7 @@ async def test_openai_images_sends_every_preset_as_the_one_size_the_runner_takes
     ],
 )
 async def test_openai_images_refuses_an_answer_with_no_usable_png(reply: Reply, message: str) -> None:
-    images = EngineOpenAIImages(openai_engine(reply), app=OPENAI_APP)
+    images = EngineOpenAIImages(openai_engine(reply), engine_actors(), app=OPENAI_APP)
     with pytest.raises(ReplyFailed, match=message) as raised:
         await images.generate(UUID(int=1), "p", "square", operation_ref="a")
     assert raised.value.payment_sent is True  # the job ran and was paid
@@ -190,7 +193,7 @@ async def test_openai_images_refuses_an_answer_with_no_usable_png(reply: Reply, 
 async def test_openai_images_refuses_an_image_over_the_size_limit() -> None:
     huge = png(1024, 1024) + b"x" * (25 * 1024 * 1024)
     with pytest.raises(ReplyFailed, match="25 MB"):
-        await EngineOpenAIImages(openai_engine(answer(huge)), app=OPENAI_APP).generate(
+        await EngineOpenAIImages(openai_engine(answer(huge)), engine_actors(), app=OPENAI_APP).generate(
             UUID(int=1), "p", "square", operation_ref="a"
         )
 
@@ -200,18 +203,58 @@ async def test_openai_images_needs_a_runner_that_names_its_model() -> None:
     for metadata in (None, "not json", json.dumps({"model": {}}), json.dumps({"model": {"name": ""}}), "[]"):
         nameless = runner(OPENAI_APP, url="https://ai1/app", metadata=metadata)
         engine = openai_engine(answer(png(64, 64)), runners=(nameless,))
-        images = EngineOpenAIImages(engine, app=OPENAI_APP)
+        images = EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP)
         assert images.ready() == (False, f"no runner for {OPENAI_APP} names its model")
         with pytest.raises(ChatUnavailable, match="names its model"):
             await images.generate(UUID(int=1), "p", "square", operation_ref="a")
         assert engine.jobs.requests == []
-    assert EngineOpenAIImages(openai_engine(Reply(), runners=()), app=OPENAI_APP).ready() == (
+    assert EngineOpenAIImages(
+        openai_engine(Reply(), runners=()), engine_actors(), app=OPENAI_APP
+    ).ready() == (
         False,
         f"no runner advertises {OPENAI_APP} on the approved orchestrators",
     )
 
 
 async def test_openai_images_maps_the_engine_s_failures_like_the_fal_backend() -> None:
-    refused = EngineOpenAIImages(openai_engine(Fails(kind="no_offering", message="none")), app=OPENAI_APP)
+    refused = EngineOpenAIImages(
+        openai_engine(Fails(kind="no_offering", message="none")), engine_actors(), app=OPENAI_APP
+    )
     with pytest.raises(ChatUnavailable):
         await refused.generate(UUID(int=1), "p", "square", operation_ref="b")
+
+
+class InTurn(dict[tuple[str, str], Reply | Fails | Raises]):
+    """Scripted replies for one (app, path) given in turn, the last one kept."""
+
+    def __init__(self, key: tuple[str, str], *replies: Reply | Fails) -> None:
+        super().__init__()
+        self.key, self.waiting = key, list(replies)
+
+    def get(self, key: tuple[str, str], default: object = None) -> Reply | Fails:
+        assert key == self.key
+        return self.waiting.pop(0) if len(self.waiting) > 1 else self.waiting[0]
+
+
+async def test_openai_images_asks_once_more_when_the_runner_refuses_with_400() -> None:
+    """On 9 December 2026 ai1's runner answered 400 to a first request and drew the same one next."""
+    engine = openai_engine(Reply())
+    engine.jobs.replies = InTurn(
+        (OPENAI_APP, OPENAI_PATH), Fails(message="refused", status_code=400), answer(png(512, 512))
+    )
+    result = await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
+        UUID(int=1), "a fox", "square", operation_ref="x"
+    )
+    assert (result.width, result.height) == (512, 512)
+    assert [r.operation_ref for _, r in engine.jobs.requests] == ["x", "x:again"]
+    assert engine.jobs.requests[0][1].payload == engine.jobs.requests[1][1].payload
+
+
+@pytest.mark.parametrize("status", [400, 500])
+async def test_openai_images_asks_once_more_at_most_and_only_after_a_400(status: int) -> None:
+    engine = openai_engine(Fails(message="refused", status_code=status))
+    with pytest.raises(ReplyFailed, match="refused"):
+        await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
+            UUID(int=1), "p", "square", operation_ref="x"
+        )
+    assert len(engine.jobs.requests) == (2 if status == 400 else 1)

@@ -2,8 +2,8 @@
 
 How ChatLPT uses livepeer-builder: the classes on each side of the boundary, and the flows that cross
 it. Every box and message is a real class, method, route or setting in this repository or in
-builder-core, so each diagram leads to the code. The diagrams describe the code pinned to builder-core
-`v0.2.0` (`28ae6a9`): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
+builder-core, so each diagram leads to the code. The diagrams were drawn for builder-core
+`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `012a5e6` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
 engine's own paid call (D53, D54), `JobCost.billable`, and the M3 repeat rules (D57) and payment failure
 reasons (D58).
 
@@ -49,7 +49,8 @@ flowchart LR
 | `EngineSettings` | From `LPB_*`, passed to the composition root as a value | `runtime/engine.py` |
 | `BuilderEngine.create(settings, decorate=...)` | Builds the engine once at startup, typed as `ActorApi` afterwards | `runtime/engine.py`, `runtime/app.py` |
 | `Decorate` and `EngineParts.discovery_source` | Wraps the engine's `HttpDiscoverySource` in `FilteredDiscovery` | `runtime/engine.py`, `adapters/discovery.py` |
-| `ActorContext` | One per signed-in user: `actor_id=<user id>`, `application_id="chatlpt"`, four permissions | `adapters/engine.py` (`actor_for`) |
+| `ActorContext` | One per signed-in user: `actor_id=<user id>`, `tenant_id=<grant id>`, four permissions | `adapters/engine_actors.py` (`EngineActors`) |
+| `payments.allot` | Allots a user an allocation from the tenant's grant before their first paid call (D31) | `EngineActors.payer` |
 | `jobs.streaming.stream` and `JobStreamApi` | A chat reply, streamed | `StreamingEngineChat` |
 | `jobs.run` | A reply when the transport cannot stream, the model card (`GET /v1/models`) and every image | `BufferedEngineChat`, `EngineImages` |
 | `jobs.report_usage` | Token counts after a reply, a courtesy copy | `BufferedEngineChat.report_usage` |
@@ -58,8 +59,7 @@ flowchart LR
 | `JobFailed` and the `EngineError`s | Translated into ChatLPT's own errors at the adapter | `adapters/engine.py` (`failure_from`) |
 
 **Not used:** `AdminApi` (provisioning, keys, grants, reconciliation), builder-core's REST service, and
-engine API keys. Payment runs in `per_application` mode: one shared allocation key for the whole app,
-with each job still recording the user as its actor.
+engine API keys. Payment is per actor (D31): each user's jobs are paid from their own allocation.
 
 ## Key classes
 
@@ -550,8 +550,8 @@ Points worth deciding, noticed while drawing these:
    `idle_timeout_s`.
 4. **The model card is a paid job.** `GET /v1/models` runs through `jobs.run` whenever discovery
    metadata is missing and the cached window is stale (D14).
-5. **Per-user cost relies on `actor_id` alone.** In `per_application` mode every user shares one
-   allocation, so the engine's per-user totals depend on the job's actor, not on separate allocations.
+5. **Per-user cost and caps follow the allocation (D31).** Each user pays from their own allocation, so
+   the engine's per-user totals and the signer's cap are both per user.
 6. **A reply can stay `streaming`.** `ChatService._produce` updates the placeholder only on
    `ReplyFailed` and `ChatUnavailable`. A `Conflict`, an unexpected error, or a restart mid-reply leaves
    the message `streaming`, and nothing resolves it on start, unlike the engine's
