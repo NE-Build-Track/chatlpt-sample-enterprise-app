@@ -74,7 +74,7 @@ lifecycle fixes, D34–D39), `973ac57`
   (`engine.payments.grants`); ChatLPT never lists or creates grants, so it leaves it unset.
 - **Money is `Decimal`.** A cost status of `none` means no attempt was paid: a settled $0 (D29).
 - **One engine process per database.** Fine: one container.
-- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (15 s) and is stale after three misses.
+- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (5 s in `deploy/compose.yaml`; builder-core's default is 15 s) and is stale after three misses. `livepeer-discovery` refreshes every 5 s too. Advertised capacity is the only way the engine learns a persistent runner is free again: the orchestrator frees a voice slot within a second of a hang-up, and the next call is refused `busy` until both refreshes have seen it, so these two intervals bound that wait (about 10 s).
 - **Discovery is livepeer/node's contract (builder-core D63, from `v0.2.0`).** `LPB_DISCOVERY_URL` is
   required: `EngineSettings` does not build without it, so `engine_settings_from_env` returns None and
   the app runs with chat off, as it does without a signer. The stack points it at livepeer/node's
