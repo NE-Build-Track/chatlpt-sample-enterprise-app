@@ -17,12 +17,10 @@ VOICE_PROMPT = (
 )
 SEED_CHAR_BUDGET = 4000  # the most recent turns that fit, newest kept
 SEED_TURN_CHARS = 600  # one long turn is cut, so one answer cannot take the whole budget
-# The image runner refused a short prompt ("a red fox sitting in the snow") and drew a longer one
-# (live run, 2026-12-08); the voice model writes short prompts unless told otherwise.
 TOOL_NOTE = (
-    "When the user asks you to draw or make a picture, call generate_image with a detailed prompt of at "
-    "least fifteen words: the subject, the setting, the style and the light. The picture appears on the "
-    "user's screen; say in a sentence what you drew. If it fails, try once more with a longer prompt."
+    "When the user asks you to draw or make a picture, call generate_image with a detailed prompt: the "
+    "subject, the setting, the style and the light. The picture appears on the user's screen; say in a "
+    "sentence what you drew. If it fails, tell the user it could not be made."
 )
 
 

@@ -8,6 +8,7 @@ as base64 inside the answer, and no URL.
 import base64
 import binascii
 import json
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -27,6 +28,8 @@ from livepeer_builder import (
 from chatlpt.adapters.engine import failure_from
 from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
+
+_LOG = logging.getLogger(__name__)
 
 
 class EngineImageResult:
@@ -196,5 +199,28 @@ class EngineOpenAIImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
-        data, job_id, orchestrator_url = await _run(self._engine, await self._actors.payer(user_id), request)
+        actor = await self._actors.payer(user_id)
+        try:
+            data, job_id, orchestrator_url = await _run(self._engine, actor, request)
+        except ReplyFailed as exc:
+            if not _refused_input(exc):
+                raise
+            # shortcut: ai1's runner answers 400 to a first request and draws the same one next (9 December
+            # 2026), so one refusal is asked again under its own ref; remove when the runner is fixed
+            _LOG.warning(
+                "image refused, asked again",
+                extra={
+                    "event": "images.refused_retry",
+                    "job_id": None if exc.job_id is None else str(exc.job_id),
+                },
+            )
+            again = request.model_copy(update={"operation_ref": f"{operation_ref}:again"})
+            data, job_id, orchestrator_url = await _run(self._engine, actor, again)
         return OpenAIImageResult(data, job_id, orchestrator_url)
+
+
+def _refused_input(exc: ReplyFailed) -> bool:
+    """The runner answered 400 and certainly did no work: a timeout or an uncertain job is not asked again."""
+    cause = exc.__cause__
+    failure = cause.job.failure if isinstance(cause, JobFailed) else None
+    return failure is not None and failure.status_code == 400 and not exc.uncertain

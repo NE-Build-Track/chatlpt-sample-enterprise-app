@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from livepeer_builder import JobRequest, Runner
-from livepeer_builder.testing import Fails, FakeEngine, Reply, runner
+from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
 
 from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
 from chatlpt.adapters.images import LocalImageFiles
@@ -222,3 +222,39 @@ async def test_openai_images_maps_the_engine_s_failures_like_the_fal_backend() -
     )
     with pytest.raises(ChatUnavailable):
         await refused.generate(UUID(int=1), "p", "square", operation_ref="b")
+
+
+class InTurn(dict[tuple[str, str], Reply | Fails | Raises]):
+    """Scripted replies for one (app, path) given in turn, the last one kept."""
+
+    def __init__(self, key: tuple[str, str], *replies: Reply | Fails) -> None:
+        super().__init__()
+        self.key, self.waiting = key, list(replies)
+
+    def get(self, key: tuple[str, str], default: object = None) -> Reply | Fails:
+        assert key == self.key
+        return self.waiting.pop(0) if len(self.waiting) > 1 else self.waiting[0]
+
+
+async def test_openai_images_asks_once_more_when_the_runner_refuses_with_400() -> None:
+    """On 9 December 2026 ai1's runner answered 400 to a first request and drew the same one next."""
+    engine = openai_engine(Reply())
+    engine.jobs.replies = InTurn(
+        (OPENAI_APP, OPENAI_PATH), Fails(message="refused", status_code=400), answer(png(512, 512))
+    )
+    result = await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
+        UUID(int=1), "a fox", "square", operation_ref="x"
+    )
+    assert (result.width, result.height) == (512, 512)
+    assert [r.operation_ref for _, r in engine.jobs.requests] == ["x", "x:again"]
+    assert engine.jobs.requests[0][1].payload == engine.jobs.requests[1][1].payload
+
+
+@pytest.mark.parametrize("status", [400, 500])
+async def test_openai_images_asks_once_more_at_most_and_only_after_a_400(status: int) -> None:
+    engine = openai_engine(Fails(message="refused", status_code=status))
+    with pytest.raises(ReplyFailed, match="refused"):
+        await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
+            UUID(int=1), "p", "square", operation_ref="x"
+        )
+    assert len(engine.jobs.requests) == (2 if status == 400 else 1)

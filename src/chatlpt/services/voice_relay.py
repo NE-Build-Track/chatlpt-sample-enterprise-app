@@ -41,7 +41,7 @@ CLIENT_FRAME_LIMIT = 256 * 1024  # ~2.7 s of 24 kHz PCM16 as base64; the browser
 MAX_IMAGES_PER_CALL = 3
 TOOL_SETTLE_S = 90.0  # a picture being drawn when the call ends is finished and kept, within this
 HANGUP = "chatlpt.hangup"
-IMAGE_FAILED = "The picture could not be made. A longer, more detailed prompt may work."
+IMAGE_FAILED = "The picture could not be made."
 _FORWARDED = ("input_audio_buffer.", "conversation.item.", "response.")
 _BARE = frozenset({"input_audio_buffer.commit", "input_audio_buffer.clear", "response.cancel"})
 
