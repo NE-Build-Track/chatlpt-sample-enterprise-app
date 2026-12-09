@@ -71,6 +71,7 @@ services:
       CHATLPT_STATIC_DIR: /app/web/dist
       CHATLPT_IMAGES_DIR: /data/images
       CHATLPT_IMAGE_PRICING_FILE: /app/config/pricing/fal-flux-schnell.json
+      CHATLPT_VOICE_PRICING_FILE: /app/config/pricing/voice-agent.json
       LPB_DATABASE_URL: sqlite+aiosqlite:////data/livepeer-builder.db
       LPB_HTTP_HOST: 127.0.0.1
       LPB_DISCOVERY_URL: http://discovery:8939/discovery  # required (builder-core D63); the signer only signs

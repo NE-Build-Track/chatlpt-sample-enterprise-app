@@ -26,6 +26,8 @@ from chatlpt.runtime import Application, engine_settings_from_env, package_versi
 from chatlpt.runtime.logging import configure_logging
 from chatlpt.store import SqlStore, current_revision, head_revision, upgrade
 
+WS_MAX_SIZE = 1024 * 1024  # a voice call's browser frame; the relay refuses one over its own, smaller limit
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
@@ -142,6 +144,7 @@ async def _serve(_: argparse.Namespace) -> None:
                 port=settings.http_port,
                 log_config=None,
                 access_log=False,
+                ws_max_size=WS_MAX_SIZE,
             )
         )
         await server.serve()

@@ -53,6 +53,10 @@ class Settings(Contract):
         "https://orch-eu-central.open-pool.com:443,https://hky.eliteencoder.net:8936,"
         "https://ai1.eliteencoder.net:8936"
     )
+    # D31: ChatLPT's tenant at the embedded engine, which is its grant's id (builder-core D83), and what each
+    # user is allotted from that grant before their first paid call. Without a tenant the app cannot pay.
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=200)
+    user_allotment_usd: Decimal = Field(default=Decimal("0.25"), ge=0, le=100)
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: Decimal = Field(default=Decimal("0.7"), ge=0, le=2)
     max_output_tokens: int = Field(default=32_768, ge=1)  # answer + thinking; the network bills per second
@@ -78,6 +82,15 @@ class Settings(Contract):
     image_retention_days: int = Field(default=30, ge=1)
     image_pricing_file: str = "config/pricing/fal-flux-schnell.json"
 
+    # voice (plan 09, D32): a spoken call with the network's persistent voice runner, relayed by ChatLPT
+    voice_enabled: bool = False  # the operator's flag; off until a funded account is chosen for rollout
+    voice_users: str = ""  # comma-separated emails allowed to call; empty allows every signed-in user
+    voice_app: str = "live/voice-agent"
+    voice_name: str = Field(default="af_heart", min_length=1, max_length=64)
+    voice_max_call_s: int = Field(default=120, ge=15, le=1800)  # one call's wall-clock cap
+    voice_daily_seconds: int = Field(default=600, ge=0, le=86_400)  # each user's spoken time per UTC day
+    voice_pricing_file: str = "config/pricing/voice-agent.json"
+
     # billing
     pricing_file: str = "config/pricing/qwen3.8-27b.json"
 
@@ -90,6 +103,10 @@ class Settings(Contract):
 
         hosts = (urlparse(u.strip()).hostname for u in self.approved_orchestrators.split(",") if u.strip())
         return frozenset(h.lower() for h in hosts if h)
+
+    @property
+    def voice_user_emails(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.voice_users.split(",") if e.strip())
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":

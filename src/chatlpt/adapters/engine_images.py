@@ -13,6 +13,7 @@ from uuid import UUID
 
 from livepeer_builder import (
     ActorApi,
+    ActorContext,
     EngineError,
     JobFailed,
     JobRequest,
@@ -23,7 +24,8 @@ from livepeer_builder import (
     ProviderUnavailable,
 )
 
-from chatlpt.adapters.engine import actor_for, failure_from
+from chatlpt.adapters.engine import failure_from
+from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
 
@@ -52,8 +54,9 @@ class EngineImageResult:
 class EngineImages:
     """The ImageBackend: one buffered ``jobs.run`` per picture on the fal FLUX app (D25)."""
 
-    def __init__(self, engine: ActorApi, *, app: str, max_attempts: int = 2) -> None:
+    def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
+        self._actors = actors
         self.app = app
         self._max_attempts = max_attempts
 
@@ -75,16 +78,16 @@ class EngineImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
-        data, job_id, orchestrator_url = await _run(self._engine, user_id, request)
+        data, job_id, orchestrator_url = await _run(self._engine, await self._actors.payer(user_id), request)
         return EngineImageResult(data, job_id, orchestrator_url)
 
 
 async def _run(
-    engine: ActorApi, user_id: UUID, request: JobRequest
+    engine: ActorApi, actor: ActorContext, request: JobRequest
 ) -> tuple[dict[str, Any], UUID | None, str | None]:
     """One paid job: its JSON answer, its id and the orchestrator that ran it, or the app's own error."""
     try:
-        result = await engine.jobs.run(actor_for(user_id), request)
+        result = await engine.jobs.run(actor, request)
     except JobFailed as exc:
         raise failure_from(exc) from exc
     except (NoCapacity, NotProvisioned, ProviderUnavailable) as exc:
@@ -160,8 +163,9 @@ class OpenAIImageResult:
 class EngineOpenAIImages:
     """The ImageBackend for a runner that speaks ``openai.images.v1`` (D30)."""
 
-    def __init__(self, engine: ActorApi, *, app: str, max_attempts: int = 2) -> None:
+    def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
+        self._actors = actors
         self.app = app
         self._max_attempts = max_attempts
 
@@ -192,5 +196,5 @@ class EngineOpenAIImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
-        data, job_id, orchestrator_url = await _run(self._engine, user_id, request)
+        data, job_id, orchestrator_url = await _run(self._engine, await self._actors.payer(user_id), request)
         return OpenAIImageResult(data, job_id, orchestrator_url)

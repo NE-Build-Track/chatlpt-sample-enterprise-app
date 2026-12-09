@@ -16,7 +16,6 @@ from uuid import UUID
 
 from livepeer_builder import (
     ActorApi,
-    ActorContext,
     CostSummary,
     EngineError,
     JobCost,
@@ -32,6 +31,7 @@ from livepeer_builder import (
 )
 from livepeer_builder import NotFound as EngineNotFound
 
+from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.adapters.openai_wire import ToolCallAssembler, parse_tool_calls, wire_turn
 from chatlpt.adapters.sse import SseDecoder
 from chatlpt.contracts import (
@@ -49,22 +49,16 @@ from chatlpt.errors import ChatUnavailable, Conflict, NotFound, ReplyFailed
 from chatlpt.protocols import Clock
 
 _LOG = logging.getLogger(__name__)
-APPLICATION_ID = "chatlpt"
-PERMISSIONS = frozenset({"discover", "jobs.run", "jobs.read", "costs.read"})
 CHAT_PATH = "/v1/chat/completions"
 MODELS_PATH = "/v1/models"
 _UNAVAILABLE_KINDS = {"no_offering", "no_capacity", "not_provisioned", "refused", "unreachable", "payment"}
 # Why a payment failed (builder-core D58), in the user's words. "signer_unknown" leaves the job
 # uncertain, which the reply already says.
 _PAYMENT_REASONS = {
-    "allowance_exhausted": "ChatLPT's network allowance is used up. An admin needs to fund it.",
-    "not_authorized": "The payment service refused ChatLPT's payment key. An admin needs to check it.",
+    "allowance_exhausted": "Your network allowance is used up. An admin needs to top it up.",
+    "not_authorized": "The payment service refused your payment key. An admin needs to check it.",
     "signer_unavailable": "The payment service is unreachable. Try again shortly.",
 }
-
-
-def actor_for(user_id: UUID) -> ActorContext:
-    return ActorContext(actor_id=str(user_id), application_id=APPLICATION_ID, permissions=PERMISSIONS)
 
 
 class BufferedReply:
@@ -97,6 +91,7 @@ class BufferedEngineChat:
     def __init__(
         self,
         engine: ActorApi,
+        actors: EngineActors,
         clock: Clock,
         *,
         app: str,
@@ -104,6 +99,7 @@ class BufferedEngineChat:
         idle_timeout_s: float | None = None,
     ) -> None:
         self._engine = engine
+        self._actors = actors
         self._clock = clock
         self.app = app
         self._max_attempts = max_attempts
@@ -201,7 +197,7 @@ class BufferedEngineChat:
 
     async def wholesale(self, user_id: UUID, job_id: UUID) -> WholesaleCost:
         try:
-            cost = await self._engine.costs.for_job(actor_for(user_id), job_id)
+            cost = await self._engine.costs.for_job(self._actors.reader(user_id), job_id)
         except EngineNotFound as exc:
             raise NotFound(f"job {job_id} not found") from exc
         except EngineError as exc:
@@ -211,7 +207,7 @@ class BufferedEngineChat:
     async def network_totals(self, user_id: UUID, start: datetime, end: datetime) -> NetworkTotals:
         """The engine's cost summary for this user's jobs created in [start, end) (D29)."""
         try:
-            summary = await self._engine.costs.summary(actor_for(user_id), start, end)
+            summary = await self._engine.costs.summary(self._actors.reader(user_id), start, end)
         except EngineError as exc:
             raise ChatUnavailable(str(exc)) from exc
         return network_totals_from(summary)
@@ -223,13 +219,14 @@ class BufferedEngineChat:
             "reasoning_tokens": usage.reasoning_tokens,
         }
         try:
-            await self._engine.jobs.report_usage(actor_for(user_id), job_id, quantities)
+            await self._engine.jobs.report_usage(self._actors.reader(user_id), job_id, quantities)
         except EngineError as exc:
             raise ChatUnavailable(str(exc)) from exc
 
     async def _run(self, user_id: UUID, request: JobRequest) -> JobResult:
+        actor = await self._actors.payer(user_id)
         try:
-            return await self._engine.jobs.run(actor_for(user_id), request)
+            return await self._engine.jobs.run(actor, request)
         except JobFailed as exc:
             raise failure_from(exc) from exc
         except (NoCapacity, NotProvisioned, ProviderUnavailable) as exc:
@@ -307,13 +304,16 @@ class StreamingEngineChat(BufferedEngineChat):
     def __init__(
         self,
         engine: ActorApi,
+        actors: EngineActors,
         clock: Clock,
         *,
         app: str,
         max_attempts: int = 3,
         idle_timeout_s: float | None = None,
     ) -> None:
-        super().__init__(engine, clock, app=app, max_attempts=max_attempts, idle_timeout_s=idle_timeout_s)
+        super().__init__(
+            engine, actors, clock, app=app, max_attempts=max_attempts, idle_timeout_s=idle_timeout_s
+        )
         streaming = engine.jobs.streaming
         if streaming is None:
             raise ValueError("this engine's transport cannot stream; use BufferedEngineChat")
@@ -328,8 +328,9 @@ class StreamingEngineChat(BufferedEngineChat):
         tools: Sequence[ToolSpec] = (),
     ) -> StreamingReply:
         request = self._request(turns, params, operation_ref, stream=True, tools=tools)
+        actor = await self._actors.payer(user_id)
         try:
-            job_stream = await self._streaming.stream(actor_for(user_id), request)
+            job_stream = await self._streaming.stream(actor, request)
         except JobFailed as exc:
             raise failure_from(exc) from exc
         except (NoCapacity, NotProvisioned, ProviderUnavailable) as exc:

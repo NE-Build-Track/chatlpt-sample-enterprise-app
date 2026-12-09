@@ -35,19 +35,26 @@ reachable by the app on the compose network. Nothing is published to the host ex
 (credentials), `engine-token`, `grant-desk-token`, `webhook-url`, `webhook-headers`,
 `kafka-username`, `kafka-password`.
 
-## Shared allocation bootstrap (D3)
+## Grant bootstrap and per-user allotment (D31)
 
 `deploy/first-run.sh`, once, after `clearinghouse` is healthy:
 
 1. `clearinghouse grant create --name ChatLPT --sponsor ChatLPT --amount-usd <N> --status active`
-2. `clearinghouse api-key create --grant-id <id> --name chatlpt --amount-usd <N>`
-3. Write the returned `api_key` to `LPB_SHARED_PAYMENT_KEY` and `allocation_id` to
-   `LPB_SHARED_ALLOCATION_ID` in `deploy/.env`.
+2. Write the grant's id to `CHATLPT_TENANT_ID` in `deploy/.env`. A tenant's id is its grant's id
+   (builder-core D83).
 
-The app reads `LPB_ALLOCATION_MODE=per_application`, `LPB_SIGNER_URL=http://clearinghouse:8937`,
-`LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN`, `LPB_SECRET_KEY`,
-`LPB_DATABASE_URL=sqlite+aiosqlite:////data/livepeer-builder.db`. It does not need
-`LPB_BATTERIES_OPERATOR_TOKEN` (the engine's grant desk, which the app never uses).
+There is no shared key (builder-core D82). Before a user's first paid call the app allots that user an
+allocation of `CHATLPT_USER_ALLOTMENT_USD` from the grant, in process, as the tenant's admin
+(`adapters/engine_actors.py`); the engine stores the allocation's key under `LPB_SECRET_KEY`, and the
+signer enforces each user's own spend. Top up the grant with `clearinghouse grant fund` when it runs low:
+an allotment beyond what the grant has left is refused, and that user cannot pay.
+
+The app reads `CHATLPT_TENANT_ID`, `LPB_SIGNER_URL=http://clearinghouse:8937`,
+`LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN` (the engine credential, which may
+create and fund allocations and keys), `LPB_SECRET_KEY` and
+`LPB_DATABASE_URL=sqlite+aiosqlite:////data/livepeer-builder.db`. `LPB_ALLOCATION_MODE`,
+`LPB_SHARED_PAYMENT_KEY` and `LPB_SHARED_ALLOCATION_ID` are no longer read; the old shared allocation
+stays in Batteries with what it had left.
 
 ## Prerequisites
 

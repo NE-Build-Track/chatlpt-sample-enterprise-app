@@ -71,6 +71,7 @@ messages = Table(
     Column("dropped_turns", Integer, nullable=True),
     Column("error", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("voice_call_id", String(ID), nullable=True),
     Index("ix_messages_conversation_created", "conversation_id", "created_at"),
 )
 
@@ -116,6 +117,26 @@ images = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Index("ix_images_message", "message_id"),
     Index("ix_images_created", "created_at"),
+)
+
+voice_calls = Table(
+    "voice_calls",
+    metadata,
+    Column("id", String(ID), primary_key=True),
+    Column("user_id", String(ID), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("conversation_id", String(ID), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("ending", String(32), nullable=True),
+    Column("session_id", String(ID), nullable=True),
+    Column("max_duration_s", Integer, nullable=False),
+    Column("voice", String(64), nullable=False),
+    Column("first_audio_ms", Integer, nullable=True),
+    Column("retail_usd", String(DEC), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("live_at", DateTime(timezone=True), nullable=True),
+    Column("ended_at", DateTime(timezone=True), nullable=True),
+    Index("ix_voice_calls_user", "user_id", "created_at"),
+    Index("ix_voice_calls_state", "state"),
 )
 
 model_info = Table(

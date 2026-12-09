@@ -2,17 +2,28 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from livepeer_builder import EngineError, EngineHealth, Fees, JobCost, NoCapacity, Runner
+from livepeer_builder import (
+    AlreadyAllotted,
+    EngineError,
+    EngineHealth,
+    Fees,
+    JobCost,
+    NoCapacity,
+    ProviderUnavailable,
+    Runner,
+)
 from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
 
-from chatlpt.adapters.engine import APPLICATION_ID, CHAT_PATH, MODELS_PATH, BufferedEngineChat, actor_for
+from chatlpt.adapters.engine import CHAT_PATH, MODELS_PATH, BufferedEngineChat
 from chatlpt.contracts import ChatParams, ChatTurn, TokenUsage
 from chatlpt.errors import ChatUnavailable, Conflict, NotFound, ReplyFailed
 from chatlpt.testing import FixedClock
+from tests.unit.engine_payments import TENANT, FakeAllotments, engine_actors
 
 APP = "blueclaw/chat/qwen3.8-27b"
 NOW = datetime(2026, 10, 19, tzinfo=UTC)
@@ -35,7 +46,6 @@ def health(*, ready: bool = True, fresh: bool = True) -> EngineHealth:
         cost_sync_at=None,
         cost_sync_error=None,
         running_jobs=0,
-        allocation_mode="per_application",
         version="t",
     )
 
@@ -56,7 +66,7 @@ def engine_with(
 
 
 def backend(engine: FakeEngine) -> BufferedEngineChat:
-    return BufferedEngineChat(engine, FixedClock(), app=APP)
+    return BufferedEngineChat(engine, engine_actors(), FixedClock(), app=APP)
 
 
 def pending(job_id: UUID) -> JobCost:
@@ -65,13 +75,9 @@ def pending(job_id: UUID) -> JobCost:
     )
 
 
-def test_actor_context_is_scoped_to_the_app() -> None:
-    actor = actor_for(UUID(int=7))
-    assert (
-        actor.application_id == APPLICATION_ID
-        and "jobs.run" in actor.permissions
-        and actor.credential_kind == "actor"
-    )
+def test_actor_context_is_scoped_to_the_tenant() -> None:
+    actor = engine_actors().reader(UUID(int=7))
+    assert actor.tenant_id == TENANT and "jobs.run" in actor.permissions and actor.credential_kind == "actor"
 
 
 def test_ready_reports_each_reason() -> None:
@@ -163,3 +169,46 @@ async def test_a_repeated_operation_ref_is_a_conflict() -> None:
     await chat.open_reply(UUID(int=1), HI, PARAMS, operation_ref="same")
     with pytest.raises(Conflict):  # the engine refuses to dispatch the same operation twice
         await chat.open_reply(UUID(int=1), HI, PARAMS, operation_ref="same")
+
+
+async def test_a_users_first_paid_call_allots_them_once_from_the_tenants_grant() -> None:
+    """D31: per-actor payment (builder-core D82). The first paid call allots, a repeat moves nothing."""
+    allotments = FakeAllotments()
+    chat = BufferedEngineChat(engine_with(), engine_actors(allotments), FixedClock(), app=APP)
+    user = UUID(int=3)
+    await chat.open_reply(user, HI, PARAMS, "a")
+    await chat.open_reply(user, HI, PARAMS, "b")
+    [request] = allotments.requests
+    assert (request.tenant_id, request.actor_id, request.amount.amount) == (
+        TENANT,
+        str(user),
+        Decimal("0.25"),
+    )
+    assert request.operation_ref == f"chatlpt-allot-{user}"
+    [admin] = allotments.admins
+    assert admin.credential_kind == "tenant_admin" and admin.tenant_id == TENANT
+
+
+async def test_reads_never_allot() -> None:
+    allotments = FakeAllotments()
+    chat = BufferedEngineChat(engine_with(), engine_actors(allotments), FixedClock(), app=APP)
+    await chat.network_totals(UUID(int=3), NOW, NOW)
+    assert allotments.requests == []
+
+
+async def test_an_allotment_that_fails_is_unavailable_and_runs_nothing() -> None:
+    engine = engine_with()
+    chat = BufferedEngineChat(
+        engine, engine_actors(FakeAllotments(fails=ProviderUnavailable("down"))), FixedClock(), app=APP
+    )
+    with pytest.raises(ChatUnavailable, match="network allowance"):
+        await chat.open_reply(UUID(int=3), HI, PARAMS, "a")
+    assert await engine.jobs.list_jobs(engine_actors().reader(UUID(int=3))) == []
+
+
+async def test_an_actor_allotted_by_an_operator_pays_as_it_is() -> None:
+    allotted: Any = SimpleNamespace(actor_id="u", allocation_id="a")
+    allotments = FakeAllotments(fails=AlreadyAllotted(allotted))
+    chat = BufferedEngineChat(engine_with(), engine_actors(allotments), FixedClock(), app=APP)
+    reply = await chat.open_reply(UUID(int=3), HI, PARAMS, "a")
+    assert reply.job_id is not None

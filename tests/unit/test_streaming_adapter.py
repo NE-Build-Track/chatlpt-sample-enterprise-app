@@ -8,11 +8,12 @@ from uuid import UUID
 import pytest
 from livepeer_builder.testing import Fails, FakeEngine, Reply, runner
 
-from chatlpt.adapters.engine import CHAT_PATH, StreamingEngineChat, actor_for
+from chatlpt.adapters.engine import CHAT_PATH, StreamingEngineChat
 from chatlpt.adapters.sse import SseDecoder
 from chatlpt.contracts import ChatParams, ChatTurn, TokenUsage
 from chatlpt.errors import ChatUnavailable, ReplyFailed
 from chatlpt.testing import FixedClock
+from tests.unit.engine_payments import engine_actors
 
 APP = "blueclaw/chat/qwen3.8-27b"
 PARAMS = ChatParams(system_prompt="sys", temperature=Decimal("0.7"), max_output_tokens=64)
@@ -49,7 +50,7 @@ def streaming_engine(*chunks: bytes | Fails, content_type: str = "text/event-str
 
 
 def backend(engine: FakeEngine) -> StreamingEngineChat:
-    return StreamingEngineChat(engine, FixedClock(), app=APP, idle_timeout_s=45)
+    return StreamingEngineChat(engine, engine_actors(), FixedClock(), app=APP, idle_timeout_s=45)
 
 
 async def test_streaming_reply_yields_deltas_then_usage_and_done() -> None:
@@ -71,7 +72,7 @@ async def test_streaming_reply_yields_deltas_then_usage_and_done() -> None:
         b"data: [DONE]\n\n",
     )
     reply = await backend(engine).open_reply(USER, HI, PARAMS, operation_ref="op")
-    [job] = await engine.jobs.list_jobs(actor_for(USER))
+    [job] = await engine.jobs.list_jobs(engine_actors().reader(USER))
     assert reply.job_id == job.id and reply.orchestrator_url == "https://orch.test:8935"
     chunks = [c async for c in reply]
     assert [(c.kind, c.text) for c in chunks[:3]] == [
@@ -135,4 +136,4 @@ async def test_open_errors_map_like_the_buffered_adapter() -> None:
 
 def test_the_streaming_adapter_refuses_an_engine_that_cannot_stream() -> None:
     with pytest.raises(ValueError, match="cannot stream"):
-        StreamingEngineChat(FakeEngine(streaming=False), FixedClock(), app=APP)
+        StreamingEngineChat(FakeEngine(streaming=False), engine_actors(), FixedClock(), app=APP)

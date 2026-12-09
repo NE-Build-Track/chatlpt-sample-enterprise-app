@@ -16,6 +16,7 @@ from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider
 from chatlpt.adapters.passwords import Argon2Hasher
 from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
+from chatlpt.adapters.pricing_voice import FileVoicePriceSource
 from chatlpt.config import Settings
 from chatlpt.contracts import AppHealth, ChatParams, Check, PriceTable
 from chatlpt.protocols import (
@@ -29,6 +30,8 @@ from chatlpt.protocols import (
     OAuthProvider,
     PasswordHasher,
     PriceSource,
+    VoiceBackend,
+    VoicePriceSource,
 )
 from chatlpt.runtime.engine import build_engine
 from chatlpt.services.admin import AdminService
@@ -40,6 +43,7 @@ from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
 from chatlpt.services.limits import AttemptLimiter
 from chatlpt.services.network import NetworkCostService
+from chatlpt.services.voice import VoicePolicy, VoiceService
 from chatlpt.store import SqlStore
 
 _LOG = logging.getLogger(__name__)
@@ -68,6 +72,8 @@ class Application:
         image_backend: ImageBackend | None = None,
         image_files: ImageFiles | None = None,
         image_prices: ImagePriceSource | None = None,
+        voice_backend: VoiceBackend | None = None,
+        voice_prices: VoicePriceSource | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -123,6 +129,23 @@ class Application:
             },
             history_turn_limit=settings.history_turn_limit,
         )
+        self.voice = VoiceService(
+            voice_backend,
+            store,
+            self.conversations,
+            store,
+            store,
+            voice_prices or FileVoicePriceSource(Path(settings.voice_pricing_file)),
+            self.images,
+            clock,
+            policy=VoicePolicy(
+                enabled=settings.voice_enabled,
+                users=settings.voice_user_emails,
+                voice=settings.voice_name,
+                max_call_s=settings.voice_max_call_s,
+                daily_seconds=settings.voice_daily_seconds,
+            ),
+        )
         self.network = NetworkCostService(store, backend)  # read from the engine, never copied (D29)
         self.admin = AdminService(store, self.network)
         self._prices = prices
@@ -150,7 +173,18 @@ class Application:
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
-        apps = frozenset({settings.chat_app} | ({settings.image_app} if settings.tools_enabled else set()))
+        apps = frozenset(
+            {settings.chat_app}
+            | ({settings.image_app} if settings.tools_enabled else set())
+            | ({settings.voice_app} if settings.voice_enabled else set())
+        )
+        if engine_settings is not None and settings.tenant_id is None:
+            # D31: every paid call is a user's, allotted from the tenant's grant; with no tenant nothing pays
+            _LOG.warning(
+                "CHATLPT_TENANT_ID is not set; running without the engine",
+                extra={"event": "engine.no_tenant"},
+            )
+            engine_settings = None
         built = await build_engine(
             engine_settings, apps=apps, approved_hosts=settings.approved_orchestrator_hosts, clock=clock
         )
@@ -160,17 +194,26 @@ class Application:
         engine: ActorApi | None = None
         metadata: ModelMetadataSource | None = None
         image_backend: ImageBackend | None = None
-        if built is not None:
+        voice_backend: VoiceBackend | None = None
+        if built is not None and settings.tenant_id is not None:  # no tenant, no engine (above)
             from chatlpt.adapters.engine import BufferedEngineChat, StreamingEngineChat
+            from chatlpt.adapters.engine_actors import EngineActors
             from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
+            from chatlpt.adapters.engine_voice import EngineVoice
 
-            engine, metadata = built
+            built_engine, metadata = built
+            engine = built_engine
+            actors = EngineActors(
+                built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
+            )
             if settings.tools_enabled:
                 images = EngineOpenAIImages if settings.image_api == "openai" else EngineImages
-                image_backend = images(engine, app=settings.image_app)
+                image_backend = images(engine, actors, app=settings.image_app)
+            if settings.voice_enabled:
+                voice_backend = EngineVoice(engine, actors, app=settings.voice_app)
             adapter = StreamingEngineChat if engine.jobs.streaming is not None else BufferedEngineChat
             backend = adapter(
-                engine, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
+                engine, actors, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
             )
         oauth: dict[str, OAuthProvider] = {}
         if settings.google_client_id and settings.google_client_secret:
@@ -194,11 +237,17 @@ class Application:
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
             image_prices=FileImagePriceSource(Path(settings.image_pricing_file)),
+            voice_backend=voice_backend,
+            voice_prices=FileVoicePriceSource(Path(settings.voice_pricing_file)),
         )
 
     async def start(self) -> None:
         if self._engine is not None:
             await self._engine.start()
+        try:
+            await self.voice.reconcile()  # calls a previous process left: closed and ended as abandoned
+        except Exception:
+            _LOG.exception("voice reconcile failed", extra={"event": "voice.reconcile_failed"})
         self._stop.clear()
         self._tasks = [
             asyncio.create_task(self._retention_loop(), name="image-retention"),
@@ -215,7 +264,10 @@ class Application:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._tasks = []
-        steps: list[tuple[str, Callable[[], Awaitable[None]]]] = [("chat", self.chat.drain)]
+        steps: list[tuple[str, Callable[[], Awaitable[None]]]] = [
+            ("voice", self.voice.drain),  # before the engine: each call's session is closed, its row ended
+            ("chat", self.chat.drain),
+        ]
         if self._engine is not None:
             steps.append(("engine", self._engine.stop))
         steps.append(("store", self.store.close))
@@ -252,6 +304,9 @@ class Application:
         checks.append(Check(name="chat", ok=chat_available, detail=reason))
         images_ok, images_reason = self.images.ready()
         checks.append(Check(name="images", ok=images_ok, detail=images_reason))
+        if self.settings.voice_enabled:
+            voice_ok, voice_reason = self.voice.ready()
+            checks.append(Check(name="voice", ok=voice_ok, detail=voice_reason))
         info = await self.context.model(self.settings.chat_app)
         if info is None and self._metadata is not None:
             info = self._metadata.model_from_discovery(self.settings.chat_app)

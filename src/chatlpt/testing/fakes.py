@@ -25,6 +25,7 @@ from chatlpt.contracts import (
     UsageRecord,
     UsageTotals,
     User,
+    VoiceCall,
     WholesaleCost,
 )
 from chatlpt.errors import AppError, Conflict, NotFound
@@ -272,6 +273,7 @@ class MemoryStore:
         self.messages: dict[UUID, Message] = {}
         self.records: dict[UUID, UsageRecord] = {}
         self.models: dict[str, ModelInfo] = {}
+        self.calls: dict[UUID, VoiceCall] = {}
 
     async def close(self) -> None:
         return None
@@ -425,6 +427,23 @@ class MemoryStore:
     async def put_model_info(self, info: ModelInfo) -> None:
         self.models[info.app] = info
 
+    # voice calls
+    async def add_call(self, call: VoiceCall) -> None:
+        self.calls[call.id] = call
+
+    async def update_call(self, call: VoiceCall) -> None:
+        self.calls[call.id] = call
+
+    async def get_call(self, call_id: UUID) -> VoiceCall | None:
+        return self.calls.get(call_id)
+
+    async def active_calls(self, user_id: UUID | None = None) -> list[VoiceCall]:
+        live = (c for c in self.calls.values() if c.state != "ended")
+        return sorted((c for c in live if user_id in (None, c.user_id)), key=lambda c: c.created_at)
+
+    async def voice_seconds(self, user_id: UUID, since: datetime) -> int:
+        return sum(c.seconds for c in self.calls.values() if c.user_id == user_id and c.created_at >= since)
+
 
 def totals_of(
     user_id: UUID | None, start: datetime, end: datetime, items: Sequence[UsageRecord]
@@ -441,4 +460,5 @@ def totals_of(
         wholesale=Money(amount=Decimal(0), currency="USD"),  # the engine's book, filled by the service
         wholesale_pending=0,
         images=sum(1 for x in items if x.kind == "image"),
+        voice_calls=sum(1 for x in items if x.kind == "voice"),
     )

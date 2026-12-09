@@ -119,6 +119,22 @@ async def test_health_reports_a_broken_database() -> None:
     assert not health.ready and health.checks[0].detail == "disk gone"
 
 
+async def test_without_a_tenant_the_app_runs_without_the_engine(tmp_path: Path) -> None:
+    """D31: every paid call is a user's, allotted from the tenant's grant; no tenant, nothing can pay."""
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        session_secret=SecretStr("s"),
+        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+    )
+    app = await Application.from_settings(
+        settings, engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY)
+    )
+    try:
+        assert app.backend is None
+    finally:
+        await app.stop()
+
+
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:
     from chatlpt.adapters.engine import StreamingEngineChat
 
@@ -126,6 +142,7 @@ async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_p
         database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
         session_secret=SecretStr("s"),
         pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        tenant_id="grant-1",
     )
     app = await Application.from_settings(
         settings, engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY)
@@ -165,6 +182,7 @@ async def test_a_failure_while_building_closes_what_was_opened(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
         session_secret=SecretStr("s"),
         pricing_file=str(tmp_path / "missing.json"),  # fails after the store and the engine are open
+        tenant_id="grant-1",
     )
     with pytest.raises(InvalidRequest, match="pricing file"):
         await Application.from_settings(

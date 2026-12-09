@@ -1,0 +1,519 @@
+"""Voice calls (plan 09, D32): start, the relay, every ending through one cleanup, and the books."""
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from chatlpt.contracts import Conversation, Message, User, VoiceCall
+from chatlpt.errors import AccessDenied, Conflict, NotFound, ReplyFailed, VoiceRefused
+from chatlpt.services.conversations import ConversationService
+from chatlpt.services.images import ImageService
+from chatlpt.services.voice import CLOSE_NOT_WAITING, CLOSE_REFUSED, VoicePolicy, VoiceService
+from chatlpt.services.voice_prompt import SEED_CHAR_BUDGET, VOICE_PROMPT, seeded_instructions
+from chatlpt.services.voice_relay import CLIENT_FRAME_LIMIT, IMAGE_FAILED, client_event
+from chatlpt.testing import (
+    FakeClientSocket,
+    FakeVoiceBackend,
+    FakeVoiceLink,
+    FixedClock,
+    MemoryImageFiles,
+    MemoryStore,
+    ScriptedImageBackend,
+    StaticImagePrices,
+    StaticVoicePrices,
+)
+from chatlpt.utils import new_id
+
+
+@dataclass
+class Env:
+    voice: VoiceService
+    store: MemoryStore
+    backend: FakeVoiceBackend
+    images: ScriptedImageBackend
+    clock: FixedClock
+    user: User
+    conversation: Conversation
+
+
+def policy(**overrides: Any) -> VoicePolicy:
+    values: dict[str, Any] = {
+        "enabled": True,
+        "users": frozenset(),
+        "voice": "af_heart",
+        "max_call_s": 120,
+        "daily_seconds": 600,
+    }
+    return VoicePolicy(**(values | overrides))
+
+
+async def make_env(**overrides: Any) -> Env:
+    store, clock = MemoryStore(), FixedClock()
+    backend, images = FakeVoiceBackend(), ScriptedImageBackend()
+    conversations = ConversationService(store, clock)
+    image_service = ImageService(
+        images, MemoryImageFiles(), store, store, StaticImagePrices(), clock, retention=timedelta(days=30)
+    )
+    voice = VoiceService(
+        backend,
+        store,
+        conversations,
+        store,
+        store,
+        StaticVoicePrices(),
+        image_service,
+        clock,
+        policy=policy(**overrides),
+    )
+    user = User(
+        id=new_id(),
+        email="caller@example.com",
+        display_name="Caller",
+        is_admin=False,
+        disabled=False,
+        created_at=clock.now(),
+    )
+    await store.create_user(user, None)
+    conversation = await conversations.create(user)
+    return Env(voice, store, backend, images, clock, user, conversation)
+
+
+@pytest.fixture
+async def env() -> Env:
+    return await make_env()
+
+
+async def until(check: Callable[[], object], steps: int = 500) -> None:
+    for _ in range(steps):
+        if check():
+            return
+        await asyncio.sleep(0.001)
+    raise AssertionError("condition never held")
+
+
+Script = Callable[[FakeVoiceLink, FakeClientSocket], Awaitable[None]]
+
+
+async def run_call(env: Env, script: Script) -> tuple[VoiceCall, FakeVoiceLink, FakeClientSocket]:
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(lambda: client.of_type("chatlpt.live"))
+    link = env.backend.links[-1]
+    await script(link, client)
+    await asyncio.wait_for(task, 5)
+    ended = await env.store.get_call(started.call.id)
+    assert ended is not None
+    return ended, link, client
+
+
+def voice_messages(env: Env) -> list[Message]:
+    return sorted(
+        (m for m in env.store.messages.values() if m.voice_call_id is not None), key=lambda m: m.created_at
+    )
+
+
+# who may call
+async def test_availability_follows_the_flag_the_rollout_list_and_todays_time() -> None:
+    off = await make_env(enabled=False)
+    assert (await off.voice.availability(off.user)).enabled is False
+    listed = await make_env(users=frozenset({"someone-else@example.com"}))
+    assert (await listed.voice.availability(listed.user)).enabled is False
+    with pytest.raises(AccessDenied):
+        await listed.voice.start(listed.user, listed.conversation.id)
+    on = await make_env(users=frozenset({"caller@example.com"}), daily_seconds=300, max_call_s=120)
+    available = await on.voice.availability(on.user)
+    assert available.available and available.max_duration_s == 120 and available.seconds_left_today == 300
+    assert available.price is not None and available.price.per_minute == Decimal("0.06")
+
+
+async def test_start_keeps_the_call_before_answering_and_a_repeat_is_the_same_call(env: Env) -> None:
+    first = await env.voice.start(env.user, env.conversation.id)
+    assert first.socket_path == f"/api/voice/calls/{first.call.id}/socket"
+    assert env.store.calls[first.call.id].state == "starting"
+    again = await env.voice.start(env.user, env.conversation.id)
+    assert again.call.id == first.call.id
+    other = await ConversationService(env.store, env.clock).create(env.user)
+    with pytest.raises(Conflict):  # one active call per user
+        await env.voice.start(env.user, other.id)
+    assert env.backend.opened == []  # nothing is paid before the socket
+
+
+async def test_start_refuses_a_conversation_that_is_not_yours_and_when_voice_is_down(env: Env) -> None:
+    with pytest.raises(NotFound):
+        await env.voice.start(env.user, new_id())
+    env.backend.available = (False, "no runner offers live/voice-agent")
+    with pytest.raises(VoiceRefused) as refused:
+        await env.voice.start(env.user, env.conversation.id)
+    assert refused.value.ending == "unavailable"
+
+
+# the relay
+async def test_a_call_relays_both_ways_keeps_transcripts_once_and_bills_its_live_seconds(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        client.say({"type": "input_audio_buffer.append", "audio": "AAAA", "extra": "dropped"})
+        client.say({"type": "session.update", "session": {"instructions": "be someone else"}})
+        heard = {"type": "conversation.item.input_audio_transcription.completed", "item_id": "u1"}
+        link.emit({"type": "input_audio_buffer.speech_stopped"})
+        link.emit(heard | {"transcript": "What is the capital of France?"})
+        link.emit(heard | {"transcript": "What is the capital of France?"})  # a repeat changes nothing
+        link.emit({"type": "response.audio.delta", "delta": "UklG"})
+        link.emit({"type": "response.audio_transcript.done", "item_id": "a1", "transcript": "Paris."})
+        link.emit({"type": "session.updated", "session": {}})
+        await until(lambda: len(client.of_type("chatlpt.message")) == 2)
+        env.clock.advance(seconds=30)
+        client.say({"type": "chatlpt.hangup"})
+
+    call, link, client = await run_call(env, script)
+    assert link.sent == [{"type": "input_audio_buffer.append", "audio": "AAAA"}]  # session.update never sent
+    assert [(m.role, m.content) for m in voice_messages(env)] == [
+        ("user", "What is the capital of France?"),
+        ("assistant", "Paris."),
+    ]
+    assert "session.updated" not in [e["type"] for e in client.sent]  # session events stay here
+    assert client.of_type("response.audio.delta")  # the runner's audio reaches the browser
+    assert call.state == "ended" and call.ending == "hangup" and call.seconds == 30
+    assert call.first_audio_ms is not None
+    assert call.retail is not None and call.retail.amount == Decimal("0.030000")
+    assert link.closes >= 1
+    [record] = [r for r in env.store.records.values() if r.kind == "voice"]
+    assert record.job_id == link.session_id and record.message_id == call.id
+    assert record.retail.amount == Decimal("0.030000")
+    assert client.of_type("chatlpt.ended")[0]["call"]["ending"] == "hangup"
+    assert env.store.conversations[env.conversation.id].title == "What is the capital of France?"
+
+
+async def test_an_interrupted_answer_keeps_what_was_heard(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.answer["conversation.item.retrieve"] = lambda event: [
+            {
+                "type": "conversation.item.retrieved",
+                "item": {
+                    "id": event["item_id"],
+                    "role": "assistant",
+                    "content": [{"type": "audio", "transcript": "The capital of"}],
+                },
+            }
+        ]
+        link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
+        client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 640})
+        await until(lambda: "conversation.item.truncate" in link.sent_types())
+        link.emit({"type": "conversation.item.truncated", "item_id": "a1", "audio_end_ms": 640})
+        await until(lambda: client.of_type("chatlpt.message"))
+        link.emit(
+            {
+                "type": "response.audio_transcript.done",
+                "item_id": "a1",
+                "transcript": "The capital of France.",
+            }
+        )
+        await until(lambda: client.of_type("response.audio_transcript.done"))
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, _ = await run_call(env, script)
+    assert {"type": "conversation.item.retrieve", "item_id": "a1"} in link.sent
+    [answer] = voice_messages(env)
+    assert answer.content == "The capital of" and answer.finish_reason == "interrupted"
+
+
+async def test_a_spoken_picture_runs_once_per_runner_call_id_and_the_runner_continues(env: Env) -> None:
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox in snow"}),
+    }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": [draw]}})
+        link.emit({"type": "response.done", "response": {"output": [draw]}})  # the same call, again
+        await until(lambda: "response.create" in link.sent_types())
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, client = await run_call(env, script)
+    assert len(env.images.calls) == 1
+    outputs = [e for e in link.sent if e["type"] == "conversation.item.create"]
+    assert len(outputs) == 1 and outputs[0]["item"]["call_id"] == "fc_1"
+    assert link.sent_types().count("response.create") == 1
+    [drawn] = voice_messages(env)
+    assert drawn.kind == "tool_call" and drawn.state == "complete"
+    assert client.of_type("chatlpt.image")
+    kinds = [r.kind for r in env.store.records.values()]
+    assert kinds.count("image") == 1 and kinds.count("voice") == 1  # the picture is billed apart
+
+
+async def test_a_failed_picture_tells_the_model_and_the_browser_without_the_runners_text(env: Env) -> None:
+    env.images.fail_with = ReplyFailed("runner at http://10.0.0.9:8935 said 400", payment_sent=True)
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox"}),
+    }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": [draw]}})
+        await until(lambda: "response.create" in link.sent_types())
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, client = await run_call(env, script)
+    [output] = [e for e in link.sent if e["type"] == "conversation.item.create"]
+    assert json.loads(output["item"]["output"]) == {"error": IMAGE_FAILED}
+    [drawn] = voice_messages(env)
+    assert drawn.state == "failed" and drawn.error == IMAGE_FAILED
+    assert "10.0.0.9" not in json.dumps(client.sent, default=str)
+
+
+async def test_the_voice_setup_carries_the_tool_the_voice_and_the_conversation_so_far(env: Env) -> None:
+    await env.store.add_message(
+        Message(
+            id=new_id(),
+            conversation_id=env.conversation.id,
+            role="user",
+            content="We were talking about foxes.",
+            created_at=env.clock.now(),
+        )
+    )
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        client.leave()
+
+    call, _, _ = await run_call(env, script)
+    [(_, _, setup)] = env.backend.opened
+    assert setup.voice == "af_heart" and setup.max_duration_s == 120
+    assert [t["name"] for t in setup.tools] == ["generate_image"]
+    assert "We were talking about foxes." in setup.instructions
+    assert call.ending == "disconnected"
+
+
+# endings
+async def test_the_engines_own_ending_is_the_calls(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.hang_up("funding_stopped")
+
+    call, _, client = await run_call(env, script)
+    assert call.ending == "funding_stopped"
+    assert client.closed is not None and client.closed[1] == "funding_stopped"
+
+
+async def test_the_wall_clock_cap_ends_a_silent_call() -> None:
+    env = await make_env(max_call_s=1)
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        return  # silence
+
+    call, _, _ = await run_call(env, script)
+    assert call.ending == "max_duration"
+
+
+async def test_a_refused_open_ends_the_call_with_its_reason_and_bills_nothing(env: Env) -> None:
+    env.backend.refuse = VoiceRefused("busy", "Voice is busy right now. Try again in a minute.")
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    await env.voice.connect(env.user, started.call.id, client)
+    call = env.store.calls[started.call.id]
+    assert call.ending == "busy" and call.session_id is None and call.retail is None
+    assert client.closed == (CLOSE_REFUSED, "busy")
+    assert client.of_type("chatlpt.ended")[0]["message"].startswith("Voice is busy")
+    assert [r for r in env.store.records.values() if r.kind == "voice"] == []
+    assert (await env.voice.start(env.user, env.conversation.id)).call.id != call.id  # free to retry
+
+
+async def test_a_second_socket_and_another_users_socket_are_refused(env: Env) -> None:
+    started = await env.voice.start(env.user, env.conversation.id)
+    first = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, first))
+    await until(lambda: first.of_type("chatlpt.live"))
+    second = FakeClientSocket()
+    await env.voice.connect(env.user, started.call.id, second)
+    assert second.closed is not None and second.closed[0] == CLOSE_NOT_WAITING
+    stranger = env.user.model_copy(update={"id": new_id()})
+    with pytest.raises(NotFound):
+        await env.voice.connect(stranger, started.call.id, FakeClientSocket())
+    with pytest.raises(NotFound):
+        await env.voice.end(stranger, started.call.id)
+    ended = await env.voice.end(env.user, started.call.id)
+    await asyncio.wait_for(task, 5)
+    assert ended.ending == "hangup"
+
+
+async def test_a_started_call_without_a_socket_ends_never_connected() -> None:
+    env = await make_env(connect_timeout_s=0.01)
+    started = await env.voice.start(env.user, env.conversation.id)
+    await until(lambda: env.store.calls[started.call.id].state == "ended")
+    assert env.store.calls[started.call.id].ending == "never_connected"
+    assert env.backend.opened == []
+
+
+async def test_hanging_up_before_the_socket_ends_the_call_and_twice_is_harmless(env: Env) -> None:
+    started = await env.voice.start(env.user, env.conversation.id)
+    first = await env.voice.end(env.user, started.call.id)
+    second = await env.voice.end(env.user, started.call.id)
+    assert first.ending == second.ending == "hangup"
+    client = FakeClientSocket()
+    await env.voice.connect(env.user, started.call.id, client)
+    assert client.closed is not None and client.closed[0] == CLOSE_NOT_WAITING
+
+
+async def test_a_restart_closes_and_ends_the_calls_it_left(env: Env) -> None:
+    session_id = new_id()
+    left = VoiceCall(
+        id=new_id(),
+        user_id=env.user.id,
+        conversation_id=env.conversation.id,
+        state="live",
+        session_id=session_id,
+        max_duration_s=120,
+        voice="af_heart",
+        created_at=env.clock.now(),
+        live_at=env.clock.now(),
+    )
+    await env.store.add_call(left)
+    env.clock.advance(hours=3)  # the process was down: the call is billed its cap at most
+    assert await env.voice.reconcile() == 1
+    ended = env.store.calls[left.id]
+    assert ended.ending == "abandoned" and ended.seconds == 120
+    assert env.backend.closed == [(env.user.id, session_id)]
+    assert len([r for r in env.store.records.values() if r.kind == "voice"]) == 1
+
+
+async def test_a_close_that_fails_still_ends_the_call_and_frees_the_user(env: Env) -> None:
+    left = VoiceCall(
+        id=new_id(),
+        user_id=env.user.id,
+        conversation_id=env.conversation.id,
+        state="live",
+        session_id=new_id(),
+        max_duration_s=120,
+        voice="af_heart",
+        created_at=env.clock.now(),
+        live_at=env.clock.now(),
+    )
+    await env.store.add_call(left)
+
+    async def refuse(user_id: object, session_id: object) -> None:
+        raise RuntimeError("the engine is unreachable")
+
+    env.backend.close = refuse  # type: ignore[method-assign]
+    assert await env.voice.reconcile() == 1
+    assert env.store.calls[left.id].ending == "abandoned"
+    started = await env.voice.start(env.user, env.conversation.id)  # not refused as busy
+    assert started.call.state == "starting"
+
+
+async def test_a_socket_closed_by_the_servers_shutdown_ends_the_call_as_the_engine_stopping(env: Env) -> None:
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(lambda: client.of_type("chatlpt.live"))
+    client.leave(restarting=True)  # the ASGI server closes every socket (1012) before the app's shutdown
+    await asyncio.wait_for(task, 5)
+    assert env.store.calls[started.call.id].ending == "engine_stopped"
+    assert env.backend.links[0].closes >= 1
+
+
+async def test_shutdown_drains_a_live_call_with_the_engines_reason(env: Env) -> None:
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(lambda: client.of_type("chatlpt.live"))
+    await env.voice.drain()
+    await asyncio.wait_for(task, 5)
+    assert env.store.calls[started.call.id].ending == "engine_stopped"
+    assert env.backend.links[0].closes >= 1
+
+
+async def test_todays_voice_time_bounds_the_next_call() -> None:
+    env = await make_env(daily_seconds=60, max_call_s=120)
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        env.clock.advance(seconds=55)
+        client.say({"type": "chatlpt.hangup"})
+
+    await run_call(env, script)
+    assert (await env.voice.availability(env.user)).available is False
+    with pytest.raises(VoiceRefused) as refused:
+        await env.voice.start(env.user, env.conversation.id)
+    assert refused.value.ending == "quota"
+
+
+# the browser's events
+def test_only_listed_browser_events_reach_the_runner_and_only_their_fields() -> None:
+    assert client_event({"type": "input_audio_buffer.append", "audio": "AA", "x": 1}) == {
+        "type": "input_audio_buffer.append",
+        "audio": "AA",
+    }
+    assert client_event({"type": "response.cancel", "response_id": "r"}) == {"type": "response.cancel"}
+    truncate = {"type": "conversation.item.truncate", "item_id": "a1", "content_index": 0, "audio_end_ms": 5}
+    assert client_event(truncate) == truncate
+    assert client_event(truncate | {"audio_end_ms": -1}) is None
+    assert client_event(truncate | {"audio_end_ms": True}) is None
+    for refused in ("session.update", "response.create", "conversation.item.create", None):
+        assert client_event({"type": refused}) is None
+
+
+async def test_an_oversized_frame_is_refused_and_the_call_goes_on(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        client.say("x" * (CLIENT_FRAME_LIMIT + 1))
+        client.say({"type": "input_audio_buffer.commit"})
+        await until(lambda: link.sent)
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, client = await run_call(env, script)
+    assert link.sent == [{"type": "input_audio_buffer.commit"}]
+    assert client.of_type("chatlpt.error")
+
+
+def test_the_seeded_conversation_is_bounded_and_keeps_the_newest_turns() -> None:
+    now = FixedClock().now()
+    conversation_id = new_id()
+    messages = [
+        Message(
+            id=new_id(),
+            conversation_id=conversation_id,
+            role="user" if i % 2 == 0 else "assistant",
+            content=f"turn {i} " + "word " * 200,
+            created_at=now + timedelta(seconds=i),
+        )
+        for i in range(40)
+    ]
+    text = seeded_instructions(messages, tools=False)
+    assert text.startswith(VOICE_PROMPT)
+    assert len(text) < len(VOICE_PROMPT) + SEED_CHAR_BUDGET + 200
+    assert "turn 39" in text and "turn 0 " not in text
+
+
+async def test_a_call_whose_conversation_went_away_ends_and_frees_the_user(env: Env) -> None:
+    started = await env.voice.start(env.user, env.conversation.id)
+    await env.store.delete_conversation(env.conversation.id)
+    client = FakeClientSocket()
+    await env.voice.connect(env.user, started.call.id, client)
+    assert env.store.calls[started.call.id].ending == "setup_failed"
+    assert env.backend.opened == [] and client.closed is not None
+    fresh = await ConversationService(env.store, env.clock).create(env.user)
+    assert (await env.voice.start(env.user, fresh.id)).call.state == "starting"
+
+
+async def test_a_failure_after_the_session_opened_still_closes_it(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = env.store.update_call
+
+    async def fails_going_live(call: VoiceCall) -> None:
+        if call.state == "live":
+            raise RuntimeError("the database went away")
+        await real(call)
+
+    monkeypatch.setattr(env.store, "update_call", fails_going_live)
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    await env.voice.connect(env.user, started.call.id, client)
+    assert env.backend.links[0].closes >= 1  # funding stopped
+    assert env.store.calls[started.call.id].state == "ended"
+    assert client.of_type("chatlpt.ended")
