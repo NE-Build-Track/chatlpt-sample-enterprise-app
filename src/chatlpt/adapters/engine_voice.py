@@ -44,7 +44,6 @@ KEEPALIVE_PATH = "/healthz"  # the runner declares it too; given explicitly so a
 IDLE_TIMEOUT_S = 30
 DURATION_GRACE_S = 30  # the engine's own cap sits behind ChatLPT's, as the backstop for a lost process
 ALLOWANCE_SPENT = "Your network allowance is used up. An admin needs to top it up."
-_BUSY_KINDS = {"no_capacity", "refused"}
 # The engine's endings ChatLPT passes through to the user (contracts.EngineEnding). "open_failed" never
 # reaches a link: a failed open is refused with its own reason (busy, allowance_exhausted, unavailable).
 _ENGINE_ENDINGS: frozenset[str] = frozenset(get_args(EngineEnding))
@@ -195,7 +194,8 @@ def _refusal(exc: JobFailed) -> VoiceRefused:
     reason = failure.reason if failure else None
     if kind == "no_offering":
         return VoiceRefused("unavailable", "No voice runner is available on the approved orchestrators.", 60)
-    if kind in _BUSY_KINDS:
+    # Busy is a capacity failure the engine says is safe to ask again (``Job.recovery``, builder-core D71).
+    if exc.job.category == "capacity" and exc.job.recovery == "retry":
         return VoiceRefused("busy", "Voice is busy right now. Try again in a minute.", 30)
     if kind == "payment" and reason == "allowance_exhausted":
         return VoiceRefused("allowance_exhausted", ALLOWANCE_SPENT)
