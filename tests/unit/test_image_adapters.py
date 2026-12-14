@@ -3,6 +3,7 @@
 import base64
 import json
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -240,7 +241,9 @@ async def test_openai_images_asks_once_more_when_the_runner_refuses_with_400() -
     """On 9 December 2026 ai1's runner answered 400 to a first request and drew the same one next."""
     engine = openai_engine(Reply())
     engine.jobs.replies = InTurn(
-        (OPENAI_APP, OPENAI_PATH), Fails(message="refused", status_code=400), answer(png(512, 512))
+        (OPENAI_APP, OPENAI_PATH),
+        Fails(kind="runner_rejected", message="refused", status_code=400),
+        answer(png(512, 512)),
     )
     result = await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
         UUID(int=1), "a fox", "square", operation_ref="x"
@@ -252,7 +255,8 @@ async def test_openai_images_asks_once_more_when_the_runner_refuses_with_400() -
 
 @pytest.mark.parametrize("status", [400, 500])
 async def test_openai_images_asks_once_more_at_most_and_only_after_a_400(status: int) -> None:
-    engine = openai_engine(Fails(message="refused", status_code=status))
+    kind: Any = "runner_rejected" if status == 400 else "runner_error"  # as the engine names a 4xx and a 5xx
+    engine = openai_engine(Fails(kind=kind, message="refused", status_code=status))
     with pytest.raises(ReplyFailed, match="refused"):
         await EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP).generate(
             UUID(int=1), "p", "square", operation_ref="x"

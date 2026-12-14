@@ -220,7 +220,9 @@ class EngineOpenAIImages:
 
 
 def _refused_input(exc: ReplyFailed) -> bool:
-    """The runner answered 400 and certainly did no work: a timeout or an uncertain job is not asked again."""
+    """The runner answered 400 and certainly did no work (the engine's ``fix_request``, builder-core D71): a
+    timeout or an uncertain job is ``check`` and is not asked again."""
     cause = exc.__cause__
-    failure = cause.job.failure if isinstance(cause, JobFailed) else None
-    return failure is not None and failure.status_code == 400 and not exc.uncertain
+    if not isinstance(cause, JobFailed) or cause.job.failure is None:
+        return False
+    return cause.job.failure.status_code == 400 and cause.job.recovery == "fix_request"

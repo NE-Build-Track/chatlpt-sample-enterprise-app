@@ -3,7 +3,7 @@
 How ChatLPT uses livepeer-builder: the classes on each side of the boundary, and the flows that cross
 it. Every box and message is a real class, method, route or setting in this repository or in
 builder-core, so each diagram leads to the code. The diagrams were drawn for builder-core
-`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `012a5e6` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
+`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `c180610` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
 engine's own paid call (D53, D54), `JobCost.billable`, and the M3 repeat rules (D57) and payment failure
 reasons (D58).
 
@@ -450,12 +450,16 @@ id stays on the message, so a paid failure still shows its network cost. A job c
 paying and still end `refused` or with its payment refused (builder-core D52), so "unavailable" means
 nothing was paid.
 
+What is safe next is the engine's to say: the adapter reads the job's `recovery` (builder-core ISS-28,
+D71) and keeps no list of failure kinds. The failure's `kind` and `reason` are still read for the user's
+words. An image is asked once more only after a runner's 400 whose recovery is `fix_request`.
+
 | Engine | ChatLPT | The message | The browser |
 | --- | --- | --- | --- |
-| `JobFailed` with `no_offering`, `no_capacity`, `not_provisioned`, `refused`, `unreachable`, `payment`, and nothing paid | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
+| `JobFailed` whose recovery is `retry` (no runner was reached and nothing was paid), or `admin` with nothing paid (`not_provisioned`, an exhausted allowance, a refused payment key) | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
 | `NoCapacity`, `NotProvisioned`, `ProviderUnavailable` | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
-| `JobFailed` with `timeout` or `abandoned`, or job state `uncertain` | `ReplyFailed(uncertain=True)` | `uncertain`, partial text kept, `job_id` | `error` event |
-| any other `JobFailed`, including a paid `refused`, `unreachable` or `payment` | `ReplyFailed(payment_sent=...)` | `failed`, partial text kept, `job_id` | `error` event |
+| `JobFailed` whose recovery is `check`: job state `uncertain`, a `timeout`, a paid `abandoned`, or an attempt that may have reached a runner | `ReplyFailed(uncertain=True)` | `uncertain`, partial text kept, `job_id` | `error` event |
+| any other `JobFailed` (`final`, `fix_request`, or `admin` after paying), including a paid `refused` or `payment` | `ReplyFailed(payment_sent=...)` | `failed`, partial text kept, `job_id` | `error` event |
 | `OperationExists`, `OperationConflict` | `Conflict` | left `streaming` (see question 6) | `error` event |
 | any other `EngineError` | `ReplyFailed(payment_sent=False)` | `failed` | `error` event |
 

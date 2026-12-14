@@ -76,8 +76,9 @@ the app stopped:
 4. To roll back: stop the app, run the old image's `lpb restore --yes <backup>`, put the old `chatlpt.db`
    back, and start the old image.
 
-Rehearsed on 8 December 2026 on a copy of a dev database at `0006` with 47 jobs: `0006` → `0022` kept
-every job and attempt; the backup verified at `0006` and restored to `0006`.
+Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev database at `0006` with 47
+jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
+The pin's migration head is still `0022`.
 
 ## Failure modes a user can see
 

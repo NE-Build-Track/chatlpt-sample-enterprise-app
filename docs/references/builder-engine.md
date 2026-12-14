@@ -1,8 +1,9 @@
 # livepeer-builder (embedded)
 
-Pinned to **`releases/m4`** of `NE-Build-Track/livepeer-builder-core` at commit `012a5e6` (2026-12-08, plan
-09 step 0; `v0.3.0rc2` plus the session routes, the WebSocket relay, the REST contract and MCP). What it
-changes for ChatLPT: `per_actor` is the only payment mode (builder-core D82), so each user is allotted an
+Pinned to **`releases/m4`** of `NE-Build-Track/livepeer-builder-core` at commit `c180610` (2026-12-14,
+builder-core #116). What it changes for ChatLPT: every job says what its failure is about and what is safe
+next (`Job.category`, `Job.recovery`; ISS-28, D71), which the adapters read; the SDK installs from PyPI
+(`livepeer-gateway>=1.1.0`); `per_actor` is the only payment mode (builder-core D82), so each user is allotted an
 allocation from the tenant's grant (D31); the tenant is named by its grant's id and `ActorContext` carries
 `tenant_id`, not `application_id` (D83); persistent sessions (`ActorApi.sessions`: `open`, `forward`,
 `connect`, `close`; ISS-27, D70) reserve a persistent runner and relay its WebSocket; a job never reaches
