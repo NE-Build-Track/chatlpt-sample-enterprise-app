@@ -450,12 +450,17 @@ id stays on the message, so a paid failure still shows its network cost. A job c
 paying and still end `refused` or with its payment refused (builder-core D52), so "unavailable" means
 nothing was paid.
 
+What is safe next is the engine's to say: the adapter reads the job's `recovery` (builder-core ISS-28,
+D71) and keeps no list of failure kinds. The failure's `kind` and `reason` are still read for the user's
+words. The voice adapter does the same for a refused open (`busy` is a `capacity` failure whose recovery
+is `retry`), and an image is asked once more only after a runner's 400 whose recovery is `fix_request`.
+
 | Engine | ChatLPT | The message | The browser |
 | --- | --- | --- | --- |
-| `JobFailed` with `no_offering`, `no_capacity`, `not_provisioned`, `refused`, `unreachable`, `payment`, and nothing paid | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
+| `JobFailed` whose recovery is `retry` (no runner was reached and nothing was paid), or `admin` with nothing paid (`not_provisioned`, an exhausted allowance, a refused payment key) | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
 | `NoCapacity`, `NotProvisioned`, `ProviderUnavailable` | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
-| `JobFailed` with `timeout` or `abandoned`, or job state `uncertain` | `ReplyFailed(uncertain=True)` | `uncertain`, partial text kept, `job_id` | `error` event |
-| any other `JobFailed`, including a paid `refused`, `unreachable` or `payment` | `ReplyFailed(payment_sent=...)` | `failed`, partial text kept, `job_id` | `error` event |
+| `JobFailed` whose recovery is `check`: job state `uncertain`, a `timeout`, a paid `abandoned`, or an attempt that may have reached a runner | `ReplyFailed(uncertain=True)` | `uncertain`, partial text kept, `job_id` | `error` event |
+| any other `JobFailed` (`final`, `fix_request`, or `admin` after paying), including a paid `refused` or `payment` | `ReplyFailed(payment_sent=...)` | `failed`, partial text kept, `job_id` | `error` event |
 | `OperationExists`, `OperationConflict` | `Conflict` | left `streaming` (see question 6) | `error` event |
 | any other `EngineError` | `ReplyFailed(payment_sent=False)` | `failed` | `error` event |
 

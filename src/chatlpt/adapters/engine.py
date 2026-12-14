@@ -51,7 +51,6 @@ from chatlpt.protocols import Clock
 _LOG = logging.getLogger(__name__)
 CHAT_PATH = "/v1/chat/completions"
 MODELS_PATH = "/v1/models"
-_UNAVAILABLE_KINDS = {"no_offering", "no_capacity", "not_provisioned", "refused", "unreachable", "payment"}
 # Why a payment failed (builder-core D58), in the user's words. "signer_unknown" leaves the job
 # uncertain, which the reply already says.
 _PAYMENT_REASONS = {
@@ -372,12 +371,16 @@ def failure_from(exc: JobFailed) -> ChatUnavailable | ReplyFailed:
     job_id = exc.job.id if isinstance(exc.job.id, UUID) else None
     if failure is None:
         return ReplyFailed(str(exc), payment_sent=False, job_id=job_id)
-    # Unavailable only when nothing was paid: a job can fail over and still end refused after paying
-    # (builder-core D52), and its reply keeps the job so the cost shows.
+    # What is safe next is the engine's to say (``Job.recovery``, builder-core ISS-28, D71); the kind and
+    # reason stay the facts the user's words come from. ``retry`` never reached a runner and paid nothing.
+    # ``admin`` is unavailable only when nothing was paid: a job can fail over and still end with its
+    # payment refused after paying (builder-core D52), and its reply keeps the job so the cost shows.
     reason = _PAYMENT_REASONS.get(failure.reason or "")
-    if failure.kind in _UNAVAILABLE_KINDS and not failure.payment_sent:
+    recovery = exc.job.recovery
+    paid = failure.payment_sent or any(attempt.payment_sent for attempt in exc.job.attempts)
+    if recovery == "retry" or (recovery == "admin" and not paid):
         return ChatUnavailable(reason or failure.message)
-    uncertain = failure.kind in ("timeout", "abandoned") or exc.job.state == "uncertain"
+    uncertain = recovery == "check"  # the runner may have run it: read the job before asking again
     detail = reason or (failure.message if not failure.body else f"{failure.message}: {failure.body[:300]}")
     return ReplyFailed(detail, payment_sent=failure.payment_sent, uncertain=uncertain, job_id=job_id)
 

@@ -7,12 +7,13 @@ payments or anything outside the session service would fail here.
 
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from livepeer_builder import JobFailed, NoCapacity, ProxiedRequest, SessionRequest
+from livepeer_builder import Job, JobFailed, NoCapacity, ProxiedRequest, SessionRequest
 
 from chatlpt.adapters.engine_voice import EngineVoice
 from chatlpt.contracts import VoiceSetup
@@ -89,9 +90,26 @@ def voice(sessions: FakeSessions, allotments: FakeAllotments | None = None) -> E
     return EngineVoice(engine, engine_actors(allotments), app="live/voice-agent")
 
 
-def failed(kind: str, reason: str | None = None) -> JobFailed:
-    job: Any = SimpleNamespace(
-        id=uuid4(), state="failed", failure=SimpleNamespace(kind=kind, reason=reason, message=kind)
+def failed(kind: str, reason: str | None = None, *, payment_sent: bool = False) -> JobFailed:
+    """A real engine job, so its ``category`` and ``recovery`` are the engine's own (builder-core D71)."""
+    now = datetime.now(UTC)
+    failure: Any = {"kind": kind, "message": kind, "payment_sent": payment_sent, "reason": reason}
+    job = Job(
+        id=uuid4(),
+        actor_id="u",
+        tenant_id="grant-1",
+        operation_ref=None,
+        mode="session",
+        app="live/voice-agent",
+        capability=None,
+        model=None,
+        state="failed",
+        attempts=(),
+        failure=failure,
+        result=None,
+        usage=None,
+        created_at=now,
+        completed_at=now,
     )
     return JobFailed(job)
 
@@ -136,6 +154,9 @@ async def test_the_link_passes_the_engines_ending_through() -> None:
     [
         (failed("no_offering"), "unavailable"),
         (failed("no_capacity"), "busy"),
+        (failed("refused"), "busy"),
+        # Refused after paying is not safe to ask again (the engine's recovery is not ``retry``).
+        (failed("refused", payment_sent=True), "setup_failed"),
         (failed("payment", "allowance_exhausted"), "allowance_exhausted"),
         (failed("runner_error"), "setup_failed"),
         (NoCapacity("full"), "busy"),
