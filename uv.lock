@@ -524,7 +524,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "itsdangerous", specifier = ">=2.2" },
-    { name = "livepeer-builder", git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=012a5e6495d2df721f0898a4c4a2c22349b2ce35" },
+    { name = "livepeer-builder", git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.7" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
     { name = "uvicorn", specifier = ">=0.30" },
@@ -1188,8 +1188,8 @@ wheels = [
 
 [[package]]
 name = "livepeer-builder"
-version = "0.3.0rc2.dev917+g012a5e64"
-source = { git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=012a5e6495d2df721f0898a4c4a2c22349b2ce35#012a5e6495d2df721f0898a4c4a2c22349b2ce35" }
+version = "0.3.0rc3"
+source = { git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa#c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa" }
 dependencies = [
     { name = "aiohttp" },
     { name = "aiosqlite" },
@@ -1205,11 +1205,15 @@ dependencies = [
 
 [[package]]
 name = "livepeer-gateway"
-version = "1.0.0"
-source = { git = "https://github.com/livepeer/livepeer-python-gateway.git?rev=7dc2a072e618fc526741ad22642e6034836edcc9#7dc2a072e618fc526741ad22642e6034836edcc9" }
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "av" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9e/53/40bb68902fdd164087573936b209b1555754630afb3a5e15f1d372d113b2/livepeer_gateway-1.1.0.tar.gz", hash = "sha256:1c8698e5cead9070d1354f0d5fbb1ee9eb79f5c17fa389f697f702e5e8c63d7e", size = 206373, upload-time = "2026-12-11T07:48:27.065Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d3/a1/2d1b77233123edb4c2c216a52d4926c913b70ebb3d743494bcbddb6d092c/livepeer_gateway-1.1.0-py3-none-any.whl", hash = "sha256:d6151df699e5e8d260fa79855e0c99d972138a10c1416a2f1009a7c047a050f2", size = 74522, upload-time = "2026-12-11T07:48:25.897Z" },
 ]
 
 [[package]]

@@ -56,6 +56,12 @@ create and fund allocations and keys), `LPB_SECRET_KEY` and
 `LPB_SHARED_PAYMENT_KEY` and `LPB_SHARED_ALLOCATION_ID` are no longer read; the old shared allocation
 stays in Batteries with what it had left.
 
+A deployment bootstrapped before D31 already has a grant: the old `first-run.sh` wrote its id to
+`CHATLPT_GRANT_ID`. To upgrade it, back up as in [RELIABILITY](../RELIABILITY.md#upgrading-the-engine),
+set `CHATLPT_TENANT_ID` to that id by hand (do not run `first-run.sh` again, which would create a second
+grant), and fund the grant: the old bootstrap gave the whole amount to the shared allocation, so the grant
+may have nothing left to allot. Without `CHATLPT_TENANT_ID` the app starts with the engine off.
+
 ## Prerequisites
 
 A payer account with a funded TicketBroker deposit and reserve on Arbitrum One, and an RPC URL.

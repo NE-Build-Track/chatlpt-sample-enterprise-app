@@ -3,7 +3,7 @@
 How ChatLPT uses livepeer-builder: the classes on each side of the boundary, and the flows that cross
 it. Every box and message is a real class, method, route or setting in this repository or in
 builder-core, so each diagram leads to the code. The diagrams were drawn for builder-core
-`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `012a5e6` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
+`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `c180610` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
 engine's own paid call (D53, D54), `JobCost.billable`, and the M3 repeat rules (D57) and payment failure
 reasons (D58).
 
