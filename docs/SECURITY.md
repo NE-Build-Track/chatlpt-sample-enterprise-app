@@ -5,7 +5,7 @@
 | Holder | Credential | Never reaches |
 | --- | --- | --- |
 | Browser | signed session cookie (HTTP-only, SameSite=Lax) | anything else |
-| App process | `CHATLPT_SESSION_SECRET`, OAuth client secrets, `LPB_SHARED_PAYMENT_KEY`, `LPB_BATTERIES_TOKEN`, `LPB_SECRET_KEY` | logs, responses, client bundles |
+| App process | `CHATLPT_SESSION_SECRET`, OAuth client secrets, `LPB_BATTERIES_TOKEN`, `LPB_SECRET_KEY` (which seals every user's payment key in the engine's store) | logs, responses, client bundles |
 | Signer container | payer keystore + password, RPC URL, webhook token, Kafka credentials | the app |
 | Batteries container | its credentials file | the app (it sees only the management token) |
 
@@ -33,5 +33,6 @@
 
 ## Money
 
-Every chat reply spends from the shared allocation. Admission is the engine's; the app adds no
+Every chat reply spends from the user's own allocation, allotted from ChatLPT's grant before their first
+paid call (D31); the signer refuses a call past it. Admission is the engine's; the app adds no other
 quota in phase 1 (phase 2). Watch `GET /readyz` and the admin page's allowance.

@@ -65,6 +65,21 @@ engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network co
 Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrations run at startup
 (`CHATLPT_AUTO_MIGRATE`, default on) or explicitly with `chatlpt migrate`.
 
+### Upgrading the engine
+
+Before moving the builder-core pin across engine migrations (to `releases/m4`: `0007` to `0022`), with
+the app stopped:
+
+1. `lpb backup /data/livepeer-builder.pre-<rev>.db` and copy `chatlpt.db` beside it.
+2. `lpb verify /data/livepeer-builder.pre-<rev>.db` must print the old revision.
+3. Start the new image; migrations run at startup. `lpb revision` must say `up_to_date: true`.
+4. To roll back: stop the app, run the old image's `lpb restore --yes <backup>`, put the old `chatlpt.db`
+   back, and start the old image.
+
+Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev database at `0006` with 47
+jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
+The pin's migration head is still `0022`.
+
 ## Failure modes a user can see
 
 | What happened | What the UI says |

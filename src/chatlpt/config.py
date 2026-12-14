@@ -53,6 +53,10 @@ class Settings(Contract):
         "https://orch-eu-central.open-pool.com:443,https://hky.eliteencoder.net:8936,"
         "https://ai1.eliteencoder.net:8936"
     )
+    # D31: ChatLPT's tenant at the embedded engine, which is its grant's id (builder-core D83), and what each
+    # user is allotted from that grant before their first paid call. Without a tenant the app cannot pay.
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=200)
+    user_allotment_usd: Decimal = Field(default=Decimal("0.25"), ge=0, le=100)
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: Decimal = Field(default=Decimal("0.7"), ge=0, le=2)
     max_output_tokens: int = Field(default=32_768, ge=1)  # answer + thinking; the network bills per second

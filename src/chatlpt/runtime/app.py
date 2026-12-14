@@ -151,6 +151,13 @@ class Application:
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
         apps = frozenset({settings.chat_app} | ({settings.image_app} if settings.tools_enabled else set()))
+        if engine_settings is not None and settings.tenant_id is None:
+            # D31: every paid call is a user's, allotted from the tenant's grant; with no tenant nothing pays
+            _LOG.warning(
+                "CHATLPT_TENANT_ID is not set; running without the engine",
+                extra={"event": "engine.no_tenant"},
+            )
+            engine_settings = None
         built = await build_engine(
             engine_settings, apps=apps, approved_hosts=settings.approved_orchestrator_hosts, clock=clock
         )
@@ -160,17 +167,22 @@ class Application:
         engine: ActorApi | None = None
         metadata: ModelMetadataSource | None = None
         image_backend: ImageBackend | None = None
-        if built is not None:
+        if built is not None and settings.tenant_id is not None:  # no tenant, no engine (above)
             from chatlpt.adapters.engine import BufferedEngineChat, StreamingEngineChat
+            from chatlpt.adapters.engine_actors import EngineActors
             from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
 
-            engine, metadata = built
+            built_engine, metadata = built
+            engine = built_engine
+            actors = EngineActors(
+                built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
+            )
             if settings.tools_enabled:
                 images = EngineOpenAIImages if settings.image_api == "openai" else EngineImages
-                image_backend = images(engine, app=settings.image_app)
+                image_backend = images(engine, actors, app=settings.image_app)
             adapter = StreamingEngineChat if engine.jobs.streaming is not None else BufferedEngineChat
             backend = adapter(
-                engine, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
+                engine, actors, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
             )
         oauth: dict[str, OAuthProvider] = {}
         if settings.google_client_id and settings.google_client_secret:

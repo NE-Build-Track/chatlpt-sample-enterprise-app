@@ -86,10 +86,12 @@ Each third-party package is confined to one module (enforced by `tests/structure
 ## The engine boundary
 
 - The runtime builds one `BuilderEngine` from `LPB_*` settings at startup and stops it at shutdown.
-- Each signed-in user maps to an `ActorContext(actor_id=<user id>, application_id="chatlpt")`
+- Each signed-in user maps to an `ActorContext(actor_id=<user id>, tenant_id=<CHATLPT_TENANT_ID>)`
   with the permissions `discover`, `jobs.run`, `jobs.read`, `costs.read`. The engine's own
   `DefaultPolicy` still applies.
-- Payment runs in `per_application` mode: one shared `lpg_` allocation key for the whole app.
+- Payment is per actor (builder-core D82, D31 here): each user has their own allocation, allotted from
+  ChatLPT's grant (`CHATLPT_TENANT_ID`, the tenant's id) by `adapters/engine_actors.py` before the user's
+  first paid call. The signer enforces each user's spend.
   Jobs still record the actor, so wholesale cost is attributable per user.
 - The engine's discovery source is decorated: `FilteredDiscovery` wraps the engine's own source (which
   reads livepeer/node's `livepeer-discovery` at `LPB_DISCOVERY_URL`, builder-core D63), keeps runners
@@ -117,6 +119,3 @@ When the model answers with a `generate_image` tool call instead of text, the sa
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the
 engine, fetches the bytes from the runner's temporary URL onto the volume and writes the image's own
 ledger row, and a second model call with the tool result produces the caption as a separate message.
-
-Class and sequence diagrams of all of this, with the builder-core classes on the other side of the
-boundary, are in [docs/design-docs/builder-core-in-chatlpt.md](docs/design-docs/builder-core-in-chatlpt.md).

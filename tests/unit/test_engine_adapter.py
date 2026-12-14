@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from livepeer_builder import AttemptCost, CostSummary, Failure, Fees, Job, JobCost, JobFailed
+from livepeer_builder import Attempt, AttemptCost, CostSummary, Failure, Fees, Job, JobCost, JobFailed
 
 from chatlpt.adapters.engine import (
     failure_from,
@@ -116,21 +116,44 @@ def test_a_failed_over_reply_shows_what_was_delivered_and_what_failed_over() -> 
     assert (nothing_delivered.amount, nothing_delivered.failed) == (Money(amount=Decimal("0.0003")), None)
 
 
+def _attempt(job_id: UUID, outcome: str) -> Attempt:
+    now = datetime.now(UTC)
+    return Attempt(
+        job_id=job_id,
+        number=1,
+        runner_url="https://runner.example",
+        orchestrator_url="https://orch.example",
+        allocation_id=None,
+        sessions=(),
+        payment_sent=False,
+        outcome=outcome,  # type: ignore[arg-type]
+        status_code=None,
+        started_at=now,
+        ended_at=now,
+    )
+
+
 def _failed_job(
-    kind: str, *, payment_sent: bool, state: str = "failed", reason: str | None = None
+    kind: str,
+    *,
+    payment_sent: bool,
+    state: str = "failed",
+    reason: str | None = None,
+    attempt_outcome: str | None = None,
 ) -> JobFailed:
     now = datetime.now(UTC)
+    job_id = uuid4()
     job = Job(
-        id=uuid4(),
+        id=job_id,
         actor_id="u",
-        application_id="chatlpt",
+        tenant_id="grant-1",
         operation_ref=None,
         mode="immediate",
         app="a",
         capability=None,
         model=None,
         state=state,
-        attempts=(),  # type: ignore[arg-type]
+        attempts=() if attempt_outcome is None else (_attempt(job_id, attempt_outcome),),
         failure=Failure(kind=kind, message=f"{kind} happened", payment_sent=payment_sent, reason=reason),  # type: ignore[arg-type]
         result=None,
         usage=None,
@@ -161,20 +184,40 @@ def test_a_paid_failure_keeps_its_job_even_when_the_runner_refused() -> None:
     assert isinstance(failure_from(_failed_job("refused", payment_sent=False)), ChatUnavailable)
 
 
+def test_what_is_safe_next_is_the_engines_recovery() -> None:
+    """ChatLPT reads ``Job.recovery`` (builder-core ISS-28, D71) and keeps no list of failure kinds."""
+    # retry: no runner was reached and nothing was paid, so the user may ask again.
+    for kind in ("no_offering", "no_capacity", "refused", "payment"):
+        job = _failed_job(kind, payment_sent=False)
+        assert job.job.recovery == "retry" and isinstance(failure_from(job), ChatUnavailable)
+    # admin: nothing was paid, and an admin acts first.
+    unprovisioned = _failed_job("not_provisioned", payment_sent=False)
+    assert unprovisioned.job.recovery == "admin" and isinstance(failure_from(unprovisioned), ChatUnavailable)
+    # check: an unpaid job whose attempt may have reached a runner is uncertain, not "try again".
+    maybe_ran = _failed_job("refused", payment_sent=False, attempt_outcome="unreachable")
+    error = failure_from(maybe_ran)
+    assert maybe_ran.job.recovery == "check"
+    assert isinstance(error, ReplyFailed) and error.uncertain and not error.payment_sent
+    # final: the runner ran and failed, or the stream was dropped unpaid. Nothing is in doubt.
+    for kind in ("runner_error", "abandoned"):
+        final = failure_from(_failed_job(kind, payment_sent=False))
+        assert isinstance(final, ReplyFailed) and not final.uncertain
+
+
 def test_a_payment_failure_says_why_in_the_users_words() -> None:
     """The engine says why a payment failed (builder-core D58); the user reads what it means for
     ChatLPT and who can fix it, not the engine's words."""
     spent = failure_from(_failed_job("payment", payment_sent=False, reason="allowance_exhausted"))
     assert isinstance(spent, ChatUnavailable)
-    assert str(spent) == "ChatLPT's network allowance is used up. An admin needs to fund it."
+    assert str(spent) == "Your network allowance is used up. An admin needs to top it up."
     refused = failure_from(_failed_job("payment", payment_sent=False, reason="not_authorized"))
-    assert str(refused) == "The payment service refused ChatLPT's payment key. An admin needs to check it."
+    assert str(refused) == "The payment service refused your payment key. An admin needs to check it."
     down = failure_from(_failed_job("payment", payment_sent=False, reason="signer_unavailable"))
     assert str(down) == "The payment service is unreachable. Try again shortly."
     # After a paid attempt it failed over from, the reply still fails with its job, in the same words.
     paid = failure_from(_failed_job("payment", payment_sent=True, reason="allowance_exhausted"))
     assert isinstance(paid, ReplyFailed) and paid.job_id is not None
-    assert str(paid) == "ChatLPT's network allowance is used up. An admin needs to fund it."
+    assert str(paid) == "Your network allowance is used up. An admin needs to top it up."
     # No reason: the engine's words, as before.
     assert str(failure_from(_failed_job("payment", payment_sent=False))) == "payment happened"
 

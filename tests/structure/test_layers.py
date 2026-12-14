@@ -30,6 +30,7 @@ ALLOWED: dict[str, set[str]] = {
 CONFINED: dict[str, tuple[str, ...]] = {
     "livepeer_builder": (
         "adapters/engine.py",
+        "adapters/engine_actors.py",
         "adapters/engine_images.py",
         "adapters/discovery.py",
         "runtime/",
