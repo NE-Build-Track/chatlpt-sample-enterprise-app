@@ -69,7 +69,9 @@ Extend the existing wholesale and retail books for voice. Reconcile network fees
 
 2026-12-14 — **The engine's recovery, and the coverage floors again.** #14 moved `main` to builder-core `releases/m4` `c180610` (tagged `v0.3.0rc3`; still pinned by commit, D2) and #13 made the voice adapter read the job's `recovery` (builder-core ISS-28). That left `services` at 94.23% and the total at 94.70%, under their 95% floors. Nine relay behaviours with no test now have one (malformed frames from either side, a failing side, a hang-up while the session opens, a picture finished or given up after the call, odd tool calls, the three-picture cap, an answer cut after its transcript): `services` 97.33%, total 95.63%, 755 tests.
 
-Open: a typed image prompt (no paid text runner on the network today), a human listening check, the owner's confirmation of the $0.06/min placeholder rate, and the rollout itself (`CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`; changing them needs a restart, which drains open calls).
+2026-12-14 — **Stop and crash checked again on `v0.3.0rc3`.** On the dev stack, four calls went live in under 0.6 s. A hang-up ended `hangup`. SIGTERM ended the call `engine_stopped` 0.31 s after the signal, with the engine's session closed. After SIGKILL the engine recovered the session as `interrupted`, ChatLPT's restart ended the call `abandoned`, and the same user's next call went live. The network cost $1.449e-8. The runner's TTS is now Qwen3-TTS (voices `alloy`, `serena`), so the default `af_heart` fails setup with the runner's 400 (`setup_failed`); the run set `CHATLPT_VOICE_NAME=serena`. [Evidence](../../references/evidence/2026-12-14-voice-recovery.md).
+
+Open: the default voice (`af_heart` is not on the runner), a typed image prompt (no paid text runner on the network today), a human listening check, the owner's confirmation of the $0.06/min placeholder rate, and the rollout itself (`CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`; changing them needs a restart, which drains open calls).
 
 ## Decision log
 
