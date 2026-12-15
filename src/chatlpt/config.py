@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import Field, SecretStr
 
-from chatlpt.contracts import Contract
+from chatlpt.contracts import Contract, ImageApi
 
 _LOG = logging.getLogger(__name__)
 ENV_PREFIX = "CHATLPT_"
@@ -76,7 +76,7 @@ class Settings(Contract):
     image_app: str = "text-to-image"  # D37
     # The format the image app speaks (D30): "openai" is a runner with the openai.images.v1 profile, such as
     # the default app; "fal" is the fal FLUX app, comfystream/fal-flux-schnell.
-    image_api: Literal["fal", "openai"] = "openai"
+    image_api: ImageApi = "openai"
     tools_enabled: bool = True
     images_dir: str = "./.local/images"
     image_retention_days: int = Field(default=30, ge=1)

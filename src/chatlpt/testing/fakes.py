@@ -173,6 +173,7 @@ class StaticImagePrices:
     def __init__(self, table: ImagePriceTable | None = None) -> None:
         self._table = table or ImagePriceTable(
             app="comfystream/fal-flux-schnell",
+            api="fal",
             model="fal-ai/flux/schnell",
             vendor="test",
             region="test",

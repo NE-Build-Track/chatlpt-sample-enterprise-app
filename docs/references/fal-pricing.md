@@ -1,7 +1,8 @@
 # FLUX.1 [schnell] list price (retail book for images)
 
-Each price file names the runner app it is for (`app`). ChatLPT does not start with pictures on when that is
-not `CHATLPT_IMAGE_APP`; a price file of your own needs the field too.
+Each price file names the runner app it is for (`app`) and the format that app speaks (`api`). With pictures
+on, ChatLPT does not start unless they are `CHATLPT_IMAGE_APP` and `CHATLPT_IMAGE_API`. A price file of your
+own needs both fields.
 
 Observed on **2026-10-19** at <https://fal.ai/models/fal-ai/flux/schnell>: "Your request will cost
 **$0.003 per megapixel**. Images are billed by rounding up to the nearest megapixel." The
