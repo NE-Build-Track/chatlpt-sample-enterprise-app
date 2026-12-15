@@ -40,6 +40,7 @@ from chatlpt.errors import ChatUnavailable, VoiceRefused
 
 _LOG = logging.getLogger(__name__)
 MINT_LIMIT = 64 * 1024  # a minted session is a small JSON object
+REASON_LIMIT = 200  # characters of a refusal's body kept in the log
 KEEPALIVE_PATH = "/healthz"  # the runner declares it too; given explicitly so a WebRTC call would hold
 IDLE_TIMEOUT_S = 30
 DURATION_GRACE_S = 30  # the engine's own cap sits behind ChatLPT's, as the backstop for a lost process
@@ -176,7 +177,12 @@ class EngineVoice:
             raise VoiceRefused("busy", "Voice is busy right now. Try again in a minute.")
         if reply.status_code != 200:
             _LOG.warning(
-                "voice session refused", extra={"event": "voice.mint_refused", "status": reply.status_code}
+                "voice session refused",
+                extra={
+                    "event": "voice.mint_refused",
+                    "status": reply.status_code,
+                    "reason": raw.decode("utf-8", "replace")[:REASON_LIMIT],  # the runner's own words
+                },
             )
             raise VoiceRefused("setup_failed", f"The voice runner refused the call ({reply.status_code}).")
         try:

@@ -180,3 +180,13 @@ async def test_a_failed_mint_closes_the_session_it_opened(mint: tuple[int, bytes
         await voice(sessions).open(UUID(int=7), CALL, SETUP)
     assert refused.value.ending == ending
     assert [kind for kind, _ in sessions.traffic] == ["open", "forward", "close"]
+
+
+async def test_a_refused_mint_logs_the_runners_reason_cut_short(caplog: pytest.LogCaptureFixture) -> None:
+    reason = b'{"error": "unknown voice af_heart"}' + b"x" * 1000
+    with caplog.at_level("WARNING"), pytest.raises(VoiceRefused):
+        await voice(FakeSessions(mint=(400, reason))).open(UUID(int=7), CALL, SETUP)
+    [record] = [r for r in caplog.records if getattr(r, "event", None) == "voice.mint_refused"]
+    assert getattr(record, "status", None) == 400
+    logged = getattr(record, "reason", "")
+    assert logged.startswith('{"error": "unknown voice af_heart"}') and len(logged) == 200

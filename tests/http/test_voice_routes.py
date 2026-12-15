@@ -67,7 +67,7 @@ def test_availability_and_a_start_that_needs_the_csrf_header(http: TestClient) -
     body = {"email": "caller@example.com", "password": "correct horse", "display_name": ""}
     http.post("/api/auth/signup", json=body, headers=CSRF)
     available = http.get("/api/voice").json()
-    assert available["available"] is True and available["voice"] == "af_heart"
+    assert available["available"] is True and available["voice"] == "alloy"
     assert available["price"]["per_minute"] == "0.06"
     conversation = http.post("/api/conversations", headers=CSRF).json()
     assert http.post(f"/api/conversations/{conversation['id']}/voice").status_code == 401

@@ -86,7 +86,7 @@ class Settings(Contract):
     voice_enabled: bool = False  # the operator's flag; off until a funded account is chosen for rollout
     voice_users: str = ""  # comma-separated emails allowed to call; empty allows every signed-in user
     voice_app: str = "live/voice-agent"
-    voice_name: str = Field(default="af_heart", min_length=1, max_length=64)
+    voice_name: str = Field(default="alloy", min_length=1, max_length=64)  # the runner's default
     voice_max_call_s: int = Field(default=120, ge=15, le=1800)  # one call's wall-clock cap
     voice_daily_seconds: int = Field(default=600, ge=0, le=86_400)  # each user's spoken time per UTC day
     voice_pricing_file: str = "config/pricing/voice-agent.json"
