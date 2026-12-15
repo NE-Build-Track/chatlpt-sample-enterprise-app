@@ -83,6 +83,15 @@ Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT b
 for each tenant worked, for $0.00024 in all ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)),
 which finishes step 5.
 
+2026-12-15 — **The preview now runs builder-core `v0.3.0rc3` (`c180610`), the commit ChatLPT pins.** The
+clearinghouse (from `884004ad`) and the preview's own `engine` (from a 25 November build) were deployed with the
+deployments repo's Deploy workflow. Both databases went from revision 0016 to 0022, each after a Railway backup
+named "before v0.3.0rc3". The engine was stopped first: Railway migrates while the old version still serves, and
+0017 must not run beside an engine that syncs costs. It was away for two minutes; the clearinghouse was not.
+The migration set no row aside. Both tenants' grants, allocations and usage read the same to the last digit,
+`lpb payments check` passes for each and for the engine, and B's key still gets 404 on A's grant. No paid job has
+run since. The signer is unchanged, so the voice renewal risk of step 1 stands, and production was not touched.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
