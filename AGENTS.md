@@ -9,8 +9,7 @@ This file is a **map**, not a manual. Read the linked documents when a task touc
 mode**. One Python process runs the FastAPI backend, the embedded engine, and serves the React UI.
 It pays Livepeer orchestrators for the app `chat` (Qwen2.5-7B, D36) through a self-hosted remote signer
 and Clearinghouse Batteries, and it keeps two books: **wholesale** network cost from the engine and
-**retail**, what the customer pays: tokens at Alibaba Cloud's Qwen list prices with a minimum per reply,
-and ChatLPT's own prices for pictures and calls.
+**retail**, what the customer pays: tokens at Alibaba Cloud's Qwen list prices, and ChatLPT's prices for pictures and calls.
 
 It also exists to show how an enterprise app is built with agents: the repository is the system of
 record, invariants are tests, and plans are artifacts (the harness-engineering approach in
