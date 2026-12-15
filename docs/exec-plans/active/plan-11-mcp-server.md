@@ -21,8 +21,7 @@ retail price and paid from their own allocation (D39).
 3. Mount the engine's MCP server and add the two tools. Done.
 4. The Connect page. Done.
 5. A free local run: Keycloak, the website and Claude Code's own sign-in. Done.
-6. One paid question from Claude Code (needs the owner's OK: at most two requests of $0.00012 on the network,
-   with the picture tool off).
+6. One paid question from Claude Code, with the picture tool off. Done.
 7. ChatGPT as a connector (needs the owner's OK). ChatGPT's servers must reach both ChatLPT and the issuer
    over public https, and the issuer needs a client for ChatGPT.
 
@@ -48,6 +47,28 @@ the Connect page's address; after it, `whoami` gave the website user's id and `r
 (`permission jobs.run required`). Not run: the compose overlay as a whole (its files were used one by one),
 `chatlpt_ask` against the network, and a real Google or GitHub sign-in since `adapters/oauth.py` moved to
 `httpx2` (their tests pass).
+
+2026-12-15 — **Step 6 done: one paid question from Claude Code.** At 15:35 UTC, from ChatLPT at `85c8588`, running
+locally as test tenant A's worker on the upgraded preview clearinghouse ([plan 10](plan-10-enterprise-worker.md)).
+The tenant's existing user connected the Keycloak test account, so nothing new was allotted.
+
+| | |
+| --- | --- |
+| Asked | Claude Code 2.1.347 called `chatlpt_ask` once: "In one short sentence, what is the capital of Italy?" |
+| Reply | "The capital of Italy is Rome.", with `cost_usd` 0.0003 |
+| Job | `9790852b`, one paid call, 54 tokens in, 8 out |
+| Network cost | $0.00011868979248954, the same at the clearinghouse and in ChatLPT |
+| On the website | the same conversation, with retail $0.0003000 and network $0.0001187 |
+
+- **Sign-in and question ran in two profiles.** `claude mcp login` worked in a separate test profile, which has no
+  Claude login to run a prompt with. The question ran in the normal one, with an access token from the same
+  Keycloak client passed as a header.
+- **The test server allowed one reply in all,** because the model decides how often it calls a tool.
+- **Disconnecting worked at once.** With a token already issued, `chatlpt_conversations` answered before, and gave the
+  Connect page's address right after.
+
+Still not run: ChatGPT (step 7), a picture through `chatlpt_ask`, the compose overlay as a whole, and a real Google or
+GitHub sign-in.
 
 ## Decision log
 
