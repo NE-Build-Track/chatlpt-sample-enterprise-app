@@ -3,7 +3,8 @@
 The browser speaks a short list of OpenAI Realtime events, each rewritten before it reaches the runner, so
 nothing else (a new session, other instructions, other tools) can be sent on the user's paid session. The
 runner's audio, transcript and turn events go back to the browser as the runner sent them; its session
-events stay here. ChatLPT adds its own events, all named ``chatlpt.*``.
+events and its errors, whose text can name its address, stay here. ChatLPT adds its own events, all named
+``chatlpt.*``.
 
 Transcripts are kept as conversation messages, once each: a message's id is derived from the call and the
 runner's item id, so a repeated event changes nothing. A reply the user talked over is truncated by the
@@ -73,8 +74,15 @@ def _count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _forwarded(kind: object) -> bool:
-    return kind == "error" or (isinstance(kind, str) and kind.startswith(_FORWARDED))
+def _for_browser(event: dict[str, Any], raw: str) -> str | None:
+    """The runner's event as the browser may have it, or None."""
+    kind = event.get("type")
+    if not isinstance(kind, str) or not kind.startswith(_FORWARDED):
+        return None
+    response = event.get("response")
+    if isinstance(response, dict) and "status_details" in response:  # why it failed, in the runner's words
+        return json.dumps(event | {"response": {k: v for k, v in response.items() if k != "status_details"}})
+    return raw
 
 
 class VoiceRelay:
@@ -187,6 +195,7 @@ class VoiceRelay:
             if clean is not None:
                 if clean["type"] == "conversation.item.truncate":
                     self._cut.setdefault(clean["item_id"], asyncio.Event())
+                    clean["event_id"] = clean["item_id"]  # an error names the event it answers by this
                 await self._to_runner(clean)
         # the server's own shutdown closes the browser's socket before the app hears of the stop
         return "engine_stopped" if self._client.restarting else "disconnected"
@@ -200,8 +209,8 @@ class VoiceRelay:
             if not isinstance(event, dict):
                 continue
             await self._on_runner(event)
-            if _forwarded(event.get("type")):
-                await self._client.send(raw)
+            if (forwarded := _for_browser(event, raw)) is not None:
+                await self._client.send(forwarded)
         return self._link.ending or "closed"
 
     async def _on_runner(self, event: dict[str, Any]) -> None:
@@ -217,7 +226,9 @@ class VoiceRelay:
             await self._keep("assistant", item_id, event.get("transcript"))
         elif kind == "conversation.item.truncated" and isinstance(item_id, str):
             # the runner's truncated event has no text; ask for the item, which has what was played
-            await self._to_runner({"type": "conversation.item.retrieve", "item_id": item_id})
+            await self._to_runner(
+                {"type": "conversation.item.retrieve", "item_id": item_id, "event_id": item_id}
+            )
         elif kind == "conversation.item.retrieved":
             item = event.get("item")
             if isinstance(item, dict) and item.get("role") == "assistant":
@@ -227,14 +238,27 @@ class VoiceRelay:
                     if isinstance(part, dict)
                 )
                 await self._keep("assistant", item.get("id"), spoken, interrupted=True)
-                if (kept := self._cut.pop(str(item.get("id")), None)) is not None:
-                    kept.set()
+                self._settled(item.get("id"))
         elif kind == "response.done":
             self._tool_calls(event.get("response"))
-        elif kind == "error":  # it does not say which event it answers; a refused cut has nothing to wait for
-            for cut in self._cut.values():
-                cut.set()
-            self._cut.clear()
+        elif kind == "error":
+            error = event.get("error")
+            error = error if isinstance(error, dict) else {}
+            _LOG.warning(
+                "voice runner error",  # its message is in the runner's own log, under its session
+                extra={
+                    "event": "voice.runner_error",
+                    "call_id": str(self._call.id),
+                    "code": error.get("code"),
+                    "param": error.get("param"),
+                },
+            )
+            self._settled(error.get("event_id"))  # a refused cut has nothing more to wait for
+
+    def _settled(self, item_id: object) -> None:
+        """The runner answered the cut of this reply, if the browser cut it."""
+        if isinstance(item_id, str) and (cut := self._cut.pop(item_id, None)) is not None:
+            cut.set()
 
     async def _keep(
         self, role: Role, item_id: object, transcript: object, *, interrupted: bool = False

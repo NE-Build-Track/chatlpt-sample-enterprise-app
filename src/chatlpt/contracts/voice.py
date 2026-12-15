@@ -66,7 +66,7 @@ class VoiceCall(Contract):
         if self.live_at is None or self.ended_at is None:
             return 0
         live = round((self.ended_at - self.live_at).total_seconds())
-        return max(0, min(live, self.max_duration_s))  # an abandoned call is not billed for the downtime
+        return max(0, min(live, self.max_duration_s))  # an abandoned call: its cap at most (T11)
 
 
 class VoicePriceTable(Contract):

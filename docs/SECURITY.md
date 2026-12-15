@@ -32,8 +32,8 @@
   that is the app's own (`CHATLPT_PUBLIC_BASE_URL`, or the host the browser addressed; this stops
   cross-site WebSocket hijacking) and the call's owner. The browser may send only audio frames, commit,
   clear, cancel and truncate, each rewritten field by field, at most 256 KiB a frame (uvicorn caps any
-  frame at 1 MiB); nothing else reaches the user's paid session. The runner's secret, address and
-  session events stay in the backend. Logs carry ids, endings, durations and latency, never audio,
+  frame at 1 MiB); nothing else reaches the user's paid session. The runner's secret, address,
+  session events and error text stay in the backend; an error is logged by its code. Logs carry ids, endings, durations and latency, never audio,
   transcripts or credentials.
 - MCP (D39): the engine checks each token (signature, issuer, the endpoint's own audience, expiry) and
   refuses an `Origin` not in `LPB_MCP_ALLOWED_ORIGINS`. ChatLPT then takes the user from the linked

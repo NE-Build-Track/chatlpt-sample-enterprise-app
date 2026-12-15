@@ -102,6 +102,17 @@ def _issuer_client(settings: Settings, engine_settings: EngineSettings) -> Issue
     )
 
 
+def _check_image_price(settings: Settings, priced_app: str) -> None:
+    """Pictures are sold at the price file's rate, so the file must be the picture app's own. An ``.env``
+    that names one app and leaves the file at its default would charge another's price, unnoticed."""
+    if settings.tools_enabled and settings.image_app != priced_app:
+        raise ValueError(
+            f"the picture price file {settings.image_pricing_file} is for {priced_app}, and "
+            f"CHATLPT_IMAGE_APP is {settings.image_app}: set CHATLPT_IMAGE_APP, CHATLPT_IMAGE_API and "
+            "CHATLPT_IMAGE_PRICING_FILE for the same app"
+        )
+
+
 class Application:
     def __init__(
         self,
@@ -185,7 +196,6 @@ class Application:
             store,
             self.conversations,
             store,
-            store,
             voice_prices or FileVoicePriceSource(Path(settings.voice_pricing_file)),
             self.images,
             clock,
@@ -222,11 +232,12 @@ class Application:
     ) -> "Application":
         _check_tenant(settings, engine_settings)
         check_mcp(settings, engine_settings)
+        image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
+        _check_image_price(settings, image_prices.table().app)
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
         prices = FilePriceSource(Path(settings.pricing_file))
-        image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
         voice_prices = FileVoicePriceSource(Path(settings.voice_pricing_file))
         apps = {settings.chat_app: prices.table().least_charge}  # a runner is bought only below these (D38)
         if settings.tools_enabled:

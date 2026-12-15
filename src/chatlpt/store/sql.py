@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, event, insert, or_, select, update
+from sqlalchemy import Update, and_, delete, event, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -367,10 +367,14 @@ class SqlStore:
             await conn.execute(insert(t.voice_calls).values(r.voice_call_values(call)))
 
     async def update_call(self, call: VoiceCall) -> None:
-        values = r.voice_call_values(call)
-        values.pop("id")
         async with self.engine.begin() as conn:
-            await conn.execute(update(t.voice_calls).where(t.voice_calls.c.id == str(call.id)).values(values))
+            await conn.execute(_call_update(call))
+
+    async def end_call(self, call: VoiceCall, record: UsageRecord | None) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(_call_update(call))
+            if record is not None:
+                await conn.execute(insert(t.usage_records).values(r.usage_record_values(record)))
 
     async def get_call(self, call_id: UUID) -> VoiceCall | None:
         async with self.engine.connect() as conn:
@@ -393,6 +397,12 @@ class SqlStore:
         async with self.engine.connect() as conn:
             rows = (await conn.execute(query)).mappings().all()
         return sum(r.voice_call_from(row).seconds for row in rows)
+
+
+def _call_update(call: VoiceCall) -> Update:
+    values = r.voice_call_values(call)
+    values.pop("id")
+    return update(t.voice_calls).where(t.voice_calls.c.id == str(call.id)).values(values)
 
 
 def _totals(

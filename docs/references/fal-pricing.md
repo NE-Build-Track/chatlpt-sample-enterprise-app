@@ -12,6 +12,9 @@ of what the network asks. The price is per megapixel, rounded up, in
 Both are two and a half times one request. `text-to-image` draws 512×512 whatever the preset
 ([orchestrators.md](orchestrators.md)), so each picture is one megapixel.
 
+Each price file names the runner app it is for (`app`). ChatLPT does not start with pictures on when that is
+not `CHATLPT_IMAGE_APP`; a price file of your own needs the field too.
+
 ## fal's FLUX.1 [schnell]
 
 Observed on **2026-10-19** at <https://fal.ai/models/fal-ai/flux/schnell>: "Your request will cost

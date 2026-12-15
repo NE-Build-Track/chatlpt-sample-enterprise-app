@@ -73,6 +73,8 @@ Extend the existing wholesale and retail books for voice. Reconcile network fees
 
 Open: a typed image prompt (no paid text runner on the network today), a human listening check, the owner's confirmation of the $0.06/min placeholder rate, and the rollout itself (`CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`; changing them needs a restart, which drains open calls).
 
+2026-12-15 — **Review fixes.** A hang-up, the never-connected watchdog or a shutdown that met a socket just connecting ended the call's row while the session still opened and ran, unbilled and untracked. A socket now claims its call, and the call goes live, under the call's lock on a fresh read, and only the claiming run ends the call; a test runs the two sides at every distance from each other. A hang-up asked for before the session opens no longer pays for one. The call's ending and its retail ledger row are one transaction. At hang-up only the runner's answer to that cut ends the wait: each cut carries an `event_id`, which the runner's errors name (read from its source at `4ee87dec`, not yet seen live). The runner's errors are logged by code and no longer reach the browser.
+
 ## Decision log
 
 Use one same-origin browser socket relayed by ChatLPT. This keeps the paid reservation and the runner's ephemeral secret inside the enterprise backend and gives the server authority over tool execution and spend. Use the runner-native spoken response pipeline. The upstream m4 pin is a required prerequisite for this release.

@@ -86,6 +86,7 @@ LedgerKind = Literal["chat", "image", "voice"]
 class ImagePriceTable(Contract):
     """What a customer pays per megapixel for a picture: ChatLPT's own price, dated (D25, D38)."""
 
+    app: str  # the runner app whose pictures are sold at this price: ``CHATLPT_IMAGE_APP``
     model: str
     vendor: str
     region: str
