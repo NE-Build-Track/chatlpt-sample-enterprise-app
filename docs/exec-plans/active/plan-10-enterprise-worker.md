@@ -57,6 +57,17 @@ run on either tenant: `qwen4-35b-a3b` is priced per token and now excluded (D33)
 model, `anlivepeer/chat/gemma4-26b`, refuses the preview's wallet before payment. A text model on an
 approved host, priced per request or per second, would close it.
 
+2026-12-14 — **A chat model is prepared, not deployed:** Qwen2.5-7B on `ai1` as its own app, `chat`, with a
+fixed price per reply. The setup comes from the inference gateway's runner bundle and is in
+`.local/plan-10/qwen25-runner/` (git-ignored). It ran on a local RTX 3090 Ti behind an off-chain node v1.0.13,
+with no engine and no payment; v1.0.6 also listed it and passed one chat. Off-chain nodes list no price, so the
+price is untested. Through v1.0.13 ChatLPT's own pipeline answered at every thinking level, offered the image tool
+(used in 24 of 24 requests for a picture, left alone in 24 of 24 others) and captioned the result. The run
+found three things ChatLPT had to learn: the standard's context limit, a model that does not think (D35), and
+an error reported inside a stream. Deploying it is for the operators of `ai1`. Still to settle: the wholesale
+price, the retail table (no vendor lists this model any more, so there is no sourced price, D4), and a paid
+run, which needs its own go-ahead.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
