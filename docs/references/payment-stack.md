@@ -48,6 +48,8 @@ allocation of `CHATLPT_USER_ALLOTMENT_USD` from the grant, in process, as the te
 (`adapters/engine_actors.py`); the engine stores the allocation's key under `LPB_SECRET_KEY`, and the
 signer enforces each user's own spend. Top up the grant with `clearinghouse grant fund` when it runs low:
 an allotment beyond what the grant has left is refused, and that user cannot pay.
+Changing `CHATLPT_USER_ALLOTMENT_USD` applies to people who have not paid for anything yet: everyone else
+keeps the allocation they were given, and needs a top-up to get more (T10).
 
 The app reads `CHATLPT_TENANT_ID`, `LPB_SIGNER_URL=http://clearinghouse:8937`,
 `LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN` (the engine credential, which may
