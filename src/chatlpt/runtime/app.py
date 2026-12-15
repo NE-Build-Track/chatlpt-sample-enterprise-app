@@ -185,11 +185,14 @@ class Application:
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
-        apps = frozenset(
-            {settings.chat_app}
-            | ({settings.image_app} if settings.tools_enabled else set())
-            | ({settings.voice_app} if settings.voice_enabled else set())
-        )
+        prices = FilePriceSource(Path(settings.pricing_file))
+        image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
+        voice_prices = FileVoicePriceSource(Path(settings.voice_pricing_file))
+        apps = {settings.chat_app: prices.table().least_charge}  # a runner is bought only below these (D38)
+        if settings.tools_enabled:
+            apps[settings.image_app] = image_prices.table().least_charge
+        if settings.voice_enabled:
+            apps[settings.voice_app] = voice_prices.table().least_charge
         if engine_settings is not None and settings.tenant_id is None:
             # D31: every paid call is a user's, allotted from the tenant's grant; with no tenant nothing pays
             _LOG.warning(
@@ -242,15 +245,15 @@ class Application:
             backend=backend,
             clock=clock,
             hasher=Argon2Hasher(),
-            prices=FilePriceSource(Path(settings.pricing_file)),
+            prices=prices,
             oauth=oauth,
             engine=engine,
             metadata=metadata,
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
-            image_prices=FileImagePriceSource(Path(settings.image_pricing_file)),
+            image_prices=image_prices,
             voice_backend=voice_backend,
-            voice_prices=FileVoicePriceSource(Path(settings.voice_pricing_file)),
+            voice_prices=voice_prices,
         )
 
     async def start(self) -> None:

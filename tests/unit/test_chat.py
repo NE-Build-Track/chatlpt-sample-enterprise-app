@@ -31,9 +31,7 @@ async def test_reply_writes_both_books_and_titles_the_conversation(
     final = events[-1].message
     assert final is not None and final.content == "Hello from the network." and final.state == "complete"
     assert final.usage == TokenUsage(prompt_tokens=12, completion_tokens=6)
-    assert final.retail == Money(
-        amount=Decimal(12) * Decimal("0.50") / 10**6 + Decimal(6) * Decimal("3.00") / 10**6
-    )
+    assert final.retail == Money(amount=Decimal("0.0003"))  # 18 tokens are worth less: the minimum (D38)
     assert final.wholesale == WholesaleCost(status="pending", orchestrator_url="https://orch.test:8935")
     assert final.job_id == backend.job_ids[0] and final.orchestrator_url == "https://orch.test:8935"
     stored = await store.get_message(final.id)

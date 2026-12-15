@@ -4,17 +4,25 @@ runner metadata is remembered (D8, D14)."""
 import dataclasses
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from livepeer_builder import EngineParts, PriceInfo, Runner
 from livepeer_builder.testing import make_engine, runner
 
 from chatlpt.adapters.discovery import FilteredDiscovery
+from chatlpt.adapters.pricing import FilePriceSource
+from chatlpt.adapters.pricing_images import FileImagePriceSource
+from chatlpt.adapters.pricing_voice import FileVoicePriceSource
+from chatlpt.contracts import LeastCharge
 from chatlpt.testing import FixedClock
 
+PRICING = Path(__file__).resolve().parents[2] / "config" / "pricing"
 APP = "blueclaw/chat/qwen3.8-27b"
 META = json.dumps({"blueclaw": 1, "model_id": "Qwen3.8-27B", "max_context": 131072})
 SMALLER = json.dumps({"model_id": "Qwen3.8-27B", "max_context": 40960})
+SOLD = {APP: LeastCharge(amount=Decimal("0.0003"), unit="fixed")}  # what a customer pays at least
+PRICE = PriceInfo(price=Decimal("88332104813"), price_usd=Decimal("0.00012"), currency="wei", unit="fixed")
 
 
 def chat(
@@ -27,7 +35,7 @@ def chat(
         url=f"{orchestrator}/apps/runner/app",
         orchestrator_url=orchestrator if address is None else None,
         metadata=metadata,
-    )
+    ).model_copy(update={"price_info": PRICE})
 
 
 class Listed:
@@ -41,7 +49,7 @@ class Listed:
 
 
 def filtered(inner: Listed, hosts: frozenset[str]) -> FilteredDiscovery:
-    return FilteredDiscovery(inner, apps=frozenset({APP}), hosts=hosts, clock=FixedClock())
+    return FilteredDiscovery(inner, apps=SOLD, hosts=hosts, clock=FixedClock())
 
 
 async def test_filter_keeps_only_the_chat_app_on_approved_hosts_and_remembers_metadata() -> None:
@@ -101,26 +109,75 @@ async def test_a_runner_is_approved_by_the_host_the_engine_calls() -> None:
     ]
 
 
-async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
-    """D33: the advertised price decides. The Qwen 3.8 runner's metadata says tokens, and it bills seconds."""
-
-    def priced(host: str, unit: str | None) -> Runner:
-        info = PriceInfo(price=Decimal("1"), currency="wei", unit=unit)
-        says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
-        return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
-
-    inner = Listed(
-        priced("by-token.example", "tokens"),
-        priced("by-million.example", "1M_Tokens"),
-        priced("by-second.example", "seconds"),
-        priced("by-request.example", "fixed"),
+def priced(host: str, usd: str | None, unit: str | None = "fixed", *, wei: str | None = "1") -> Runner:
+    says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
+    info = PriceInfo(
+        price=None if wei is None else Decimal(wei),
+        price_usd=None if usd is None else Decimal(usd),
+        currency="wei",
+        unit=unit,
     )
-    discovery = filtered(inner, frozenset())
-    kept = [r.url.split("/")[2] for r in await discovery.fetch()]
-    assert kept == ["by-second.example", "by-request.example"]
-    inner.runners = inner.runners[:2]
-    fresh = filtered(inner, frozenset())
+    return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
+
+
+async def kept_hosts(*runners: Runner, sold: LeastCharge = SOLD[APP]) -> list[str]:
+    discovery = FilteredDiscovery(Listed(*runners), apps={APP: sold}, hosts=frozenset(), clock=FixedClock())
+    return [r.url.split("/")[2] for r in await discovery.fetch()]
+
+
+async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
+    """D33: the advertised price decides, not the metadata, which says tokens for each of these."""
+    by_token = (
+        priced("by-token.example", "0.00000001", "tokens"),
+        priced("by-million.example", "0", "1M_Tokens"),
+    )
+    assert await kept_hosts(*by_token, priced("by-request.example", "0.00012")) == ["by-request.example"]
+    fresh = filtered(Listed(*by_token), frozenset())
     assert await fresh.fetch() == () and fresh.model_from_discovery(APP) is None
+
+
+async def test_a_runner_is_bought_only_below_what_a_customer_pays() -> None:
+    """D38: twice the price, for a request that is paid twice (T13), and 5% for the price of ETH."""
+    picture = LeastCharge(amount=Decimal("0.05"), unit="fixed")
+    runners = [priced(f"at-{usd}", usd) for usd in ("0.02", "0.0238", "0.0239", "0.05", "0.06")]
+    assert await kept_hosts(*runners, sold=picture) == ["at-0.02", "at-0.0238"]
+
+
+async def test_the_shipped_prices_cover_what_ai1_asked_on_15_december() -> None:
+    chat_least = FilePriceSource(PRICING / "qwen3.8-27b.json").table().least_charge
+    picture_least = FileImagePriceSource(PRICING / "flux-2-klein-4b.json").table().least_charge
+    voice_least = FileVoicePriceSource(PRICING / "voice-agent.json").table().least_charge
+    assert await kept_hosts(priced("chat", "0.00012"), sold=chat_least) == ["chat"]
+    assert await kept_hosts(priced("picture", "0.02"), sold=picture_least) == ["picture"]
+    assert await kept_hosts(priced("voice", "0.000000000278", "seconds"), sold=voice_least) == ["voice"]
+
+
+async def test_a_price_that_cannot_be_compared_is_not_bought() -> None:
+    unknown = priced("no-usd.example", None)  # go-livepeer orchestrators advertise wei alone
+    by_second = priced(
+        "by-second.example", "0.0000001", "seconds"
+    )  # how long a reply takes is not known first
+    misstated = priced("zero-usd.example", "0")  # $0, and still a price in wei
+    assert await kept_hosts(unknown, misstated, by_second) == []
+    call = LeastCharge(amount=Decimal("0.001"), unit="seconds")  # a voice call is sold by the second
+    assert await kept_hosts(unknown, by_second, sold=call) == ["by-second.example"]
+
+
+async def test_a_runner_the_engine_never_pays_is_kept() -> None:
+    free = priced("free.example", None, wei="0")
+    unpriced = priced("unpriced.example", None, None, wei=None)  # an off-chain node
+    none = chat("https://none.example").model_copy(update={"price_info": None})
+    assert await kept_hosts(free, unpriced, none) == ["free.example", "unpriced.example", "none.example"]
+
+
+async def test_a_runner_refused_for_its_price_is_named_once(caplog: pytest.LogCaptureFixture) -> None:
+    inner = Listed(priced("dear.example", "0.02"), priced("fair.example", "0.00012"))
+    discovery = filtered(inner, frozenset())
+    for _ in range(3):  # discovery polls every few seconds
+        await discovery.fetch()
+    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.event == "discovery.price_not_covered"  # type: ignore[attr-defined]
+    assert warning.refused == [f"{APP} at https://dear.example/apps/runner/app: $0.02 per fixed"]  # type: ignore[attr-defined]
 
 
 async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
@@ -165,13 +222,13 @@ async def test_the_engines_own_reader_feeds_the_filter() -> None:
         url="https://hky.eliteencoder.net:8936/apps/runner_mcm5lute/app",
         orchestrator_url="https://hky.eliteencoder.net:8936",
         metadata=META,
-    )
+    ).model_copy(update={"price_info": PRICE})
     other_origin = runner(
         APP,
         url="https://ai1.eliteencoder.net:8936/apps/qwen/app",
         orchestrator_url="https://ai1.eliteencoder.net",  # the entry's address: no port, another origin
         metadata=SMALLER,
-    )
+    ).model_copy(update={"price_info": PRICE})
     claimed = runner(
         APP, url="https://evil.example:8935/app", orchestrator_url="https://hky.eliteencoder.net:8936"
     )
@@ -180,9 +237,7 @@ async def test_the_engines_own_reader_feeds_the_filter() -> None:
 
     def decorate(parts: EngineParts) -> EngineParts:
         hosts = frozenset({"hky.eliteencoder.net", "ai1.eliteencoder.net"})
-        filters.append(
-            FilteredDiscovery(parts.discovery_source, apps=frozenset({APP}), hosts=hosts, clock=FixedClock())
-        )
+        filters.append(FilteredDiscovery(parts.discovery_source, apps=SOLD, hosts=hosts, clock=FixedClock()))
         return dataclasses.replace(parts, discovery_source=filters[0])
 
     async with make_engine(runners=(same, other_origin, claimed, elsewhere), decorate=decorate) as engine:
@@ -197,6 +252,6 @@ async def test_a_failing_default_source_fails_the_fetch() -> None:
         async def fetch(self) -> tuple[Runner, ...]:
             raise ConnectionError("signer down")
 
-    discovery = FilteredDiscovery(Down(), apps=frozenset({APP}), hosts=frozenset(), clock=FixedClock())
+    discovery = FilteredDiscovery(Down(), apps=SOLD, hosts=frozenset(), clock=FixedClock())
     with pytest.raises(ConnectionError):  # the engine keeps its last good snapshot and reports the error
         await discovery.fetch()

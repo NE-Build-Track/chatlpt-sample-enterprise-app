@@ -22,7 +22,7 @@ export function AdminPage() {
         <div>
           <h1 className="text-xl font-semibold">Admin · this month</h1>
           <p className="text-sm text-muted-foreground">
-            Retail is tokens at list price. Network is what Livepeer charged for delivered replies; failed network is paid work that gave no usable reply. Margin is retail minus both.
+            Retail is what customers pay. Network is what Livepeer charged for delivered replies; failed network is paid work that gave no usable reply. Margin is retail minus both.
           </p>
         </div>
         <Button variant="outline" asChild><Link to="/">Back to chat</Link></Button>

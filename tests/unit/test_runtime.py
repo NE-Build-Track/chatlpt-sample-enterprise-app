@@ -10,6 +10,7 @@ from livepeer_builder.testing import FakeEngine
 from pydantic import SecretStr, ValidationError
 
 from chatlpt.config import Settings
+from chatlpt.contracts import LeastCharge
 from chatlpt.runtime import Application, package_version
 from chatlpt.runtime.engine import build_engine
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, StaticPrices
@@ -30,7 +31,12 @@ def engine_settings(tmp_path: Path, **values: object) -> EngineSettings:
 
 async def test_build_engine_is_none_without_engine_settings() -> None:
     """No LPB_DISCOVERY_URL means no EngineSettings at all (builder-core D63 requires the URL), signer or not."""
-    built = await build_engine(None, apps=frozenset({"a"}), approved_hosts=frozenset(), clock=FixedClock())
+    built = await build_engine(
+        None,
+        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
+        approved_hosts=frozenset(),
+        clock=FixedClock(),
+    )
     assert built is None
 
 
@@ -38,7 +44,7 @@ async def test_build_engine_is_none_without_a_signer(tmp_path: Path) -> None:
     # the signer pays and livepeer/node's discovery lists runners (builder-core D63); chat needs both
     built = await build_engine(
         engine_settings(tmp_path, discovery_url=DISCOVERY),
-        apps=frozenset({"a"}),
+        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
         approved_hosts=frozenset(),
         clock=FixedClock(),
     )
@@ -70,7 +76,7 @@ def test_engine_settings_from_env_is_none_only_when_the_discovery_url_is_missing
 async def test_build_engine_with_a_signer_and_discovery_wires_the_filtered_discovery(tmp_path: Path) -> None:
     built = await build_engine(
         engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY),
-        apps=frozenset({"a"}),
+        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
         approved_hosts=frozenset({"h"}),
         clock=FixedClock(),
     )
@@ -213,14 +219,18 @@ async def test_a_failure_while_building_closes_what_was_opened(
         return result
 
     monkeypatch.setattr(SqlStore, "close", recording_close)
+
+    def no_images_dir(root: Path) -> None:  # fails after the store and the engine are open
+        raise InvalidRequest("images directory")
+
     monkeypatch.setattr(app_module, "build_engine", recording_build)
+    monkeypatch.setattr(app_module, "LocalImageFiles", no_images_dir)
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
         session_secret=SecretStr("s"),
-        pricing_file=str(tmp_path / "missing.json"),  # fails after the store and the engine are open
         tenant_id="grant-1",
     )
-    with pytest.raises(InvalidRequest, match="pricing file"):
+    with pytest.raises(InvalidRequest, match="images directory"):
         await Application.from_settings(
             settings, engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY)
         )

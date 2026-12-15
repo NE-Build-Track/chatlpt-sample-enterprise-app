@@ -1,4 +1,5 @@
-"""The retail book: tokens times list price (D4). Exact Decimal arithmetic; never derived from wholesale."""
+"""The retail book: tokens times list price (D4), and never less than our minimum per reply (D38). Exact
+Decimal arithmetic; never derived from wholesale."""
 
 from decimal import Decimal
 
@@ -28,4 +29,4 @@ class BillingService:
             + Decimal(cached) * cached_rate
             + Decimal(usage.completion_tokens) * output_rate
         ) / MILLION
-        return Money(amount=amount, currency=table.currency)
+        return Money(amount=max(amount, table.minimum_per_reply), currency=table.currency)

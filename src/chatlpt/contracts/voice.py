@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from chatlpt.contracts.billing import LeastCharge
 from chatlpt.contracts.common import Contract, Money
 
 # "starting": allocated, the socket not yet relayed. "live": the runner's session is open and relayed.
@@ -75,6 +76,10 @@ class VoicePriceTable(Contract):
     per_minute: Decimal = Field(ge=0)
     effective_date: str
     source: str
+
+    @property
+    def least_charge(self) -> LeastCharge:
+        return LeastCharge(amount=self.per_minute / 60, unit="seconds")
 
 
 class VoiceAvailability(Contract):

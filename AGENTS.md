@@ -9,7 +9,8 @@ This file is a **map**, not a manual. Read the linked documents when a task touc
 mode**. One Python process runs the FastAPI backend, the embedded engine, and serves the React UI.
 It pays Livepeer orchestrators for the app `chat` (Qwen2.5-7B, D36) through a self-hosted remote signer
 and Clearinghouse Batteries, and it keeps two books: **wholesale** network cost from the engine and
-**retail** cost from the tokens each user consumed, priced from Alibaba Cloud's Qwen list prices.
+**retail**, what the customer pays: tokens at Alibaba Cloud's Qwen list prices with a minimum per reply,
+and ChatLPT's own prices for pictures and calls.
 
 It also exists to show how an enterprise app is built with agents: the repository is the system of
 record, invariants are tests, and plans are artifacts (the harness-engineering approach in
@@ -80,8 +81,10 @@ tests/unit  tests/store  tests/structure  tests/http
 - **Parse at the boundary.** Contracts are frozen pydantic models; adapters convert wire formats.
   The UI parses API responses with zod.
 - **Money is `Decimal`**, with a currency. Never float. A cost that has not arrived is `pending`.
-- **Two books, never mixed.** Wholesale (engine network cost) and retail (token price) are separate
+- **Two books, never mixed.** Wholesale (engine network cost) and retail (our prices) are separate
   columns with separate sources. Neither is derived from the other.
+- **Never sell below cost.** A runner is used only when its price is safely below the least a customer pays
+  (D38). A new paid app needs a price table with a `least_charge`.
 - **The browser never sees an engine, payment or admin credential.** It holds a session cookie.
 - **Reserved features fail loudly** with HTTP 501, never silently.
 - **Schema change ⇒ migration + `chatlpt gen-docs`.** `tests/store/test_durability.py` catches drift.

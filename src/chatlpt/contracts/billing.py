@@ -1,7 +1,8 @@
 """Billing contracts: tokens, prices and the two books (docs/product-specs/chatlpt.md#usage-and-cost).
 
-Retail is tokens times list price. Wholesale is the engine's network cost. Neither is derived from the
-other, and a wholesale cost that has not arrived is ``pending``, never zero.
+Retail is ChatLPT's own prices: tokens times list price with a minimum per reply, and a price per picture.
+Wholesale is the engine's network cost. Neither is derived from the other, but a runner is bought only
+below what a customer pays (D38). A wholesale cost that has not arrived is ``pending``, never zero.
 """
 
 from datetime import datetime
@@ -27,8 +28,16 @@ class TokenUsage(Contract):
         return self.prompt_tokens + self.completion_tokens
 
 
+class LeastCharge(Contract):
+    """The least a customer pays for one unit of work, in the units the network bills: one request
+    (``fixed``) or one second. A runner's price must stay below it (D38)."""
+
+    amount: Decimal  # USD
+    unit: Literal["fixed", "seconds"]
+
+
 class PriceTable(Contract):
-    """List prices per million tokens for one model, with provenance (D4)."""
+    """List prices per million tokens for one model, with provenance (D4), and our minimum per reply (D38)."""
 
     model: str
     vendor: str
@@ -38,8 +47,13 @@ class PriceTable(Contract):
     output_per_m: Decimal
     cached_input_per_m: Decimal | None = None
     thinking_output_per_m: Decimal | None = None
+    minimum_per_reply: Decimal = Field(gt=0)  # ChatLPT's own, not the vendor's
     source_url: str
     observed_at: datetime
+
+    @property
+    def least_charge(self) -> LeastCharge:
+        return LeastCharge(amount=self.minimum_per_reply, unit="fixed")
 
 
 # "unknown": the engine has no record of the job (its database was reset). Shown as unknown, never $0.
@@ -70,7 +84,7 @@ LedgerKind = Literal["chat", "image", "voice"]
 
 
 class ImagePriceTable(Contract):
-    """A vendor's list price per megapixel for an image model, with provenance (D25)."""
+    """What a customer pays per megapixel for a picture: ChatLPT's own price, dated (D25, D38)."""
 
     model: str
     vendor: str
@@ -81,6 +95,10 @@ class ImagePriceTable(Contract):
     rounding: str
     source_url: str
     observed_at: datetime
+
+    @property
+    def least_charge(self) -> LeastCharge:
+        return LeastCharge(amount=self.price_per_unit, unit="fixed")  # a picture is at least one megapixel
 
 
 class UsageRecord(Contract):
