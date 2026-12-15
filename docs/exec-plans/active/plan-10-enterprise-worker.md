@@ -89,8 +89,9 @@ deployments repo's Deploy workflow. Both databases went from revision 0016 to 00
 named "before v0.3.0rc3". The engine was stopped first: Railway migrates while the old version still serves, and
 0017 must not run beside an engine that syncs costs. It was away for two minutes; the clearinghouse was not.
 The migration set no row aside. Both tenants' grants, allocations and usage read the same to the last digit,
-`lpb payments check` passes for each and for the engine, and B's key still gets 404 on A's grant. No paid job has
-run since. The signer is unchanged, so the voice renewal risk of step 1 stands, and production was not touched.
+`lpb payments check` passes for each and for the engine, and each key reads its own user's allocation (200) and
+not the other tenant's (404). No paid job has run since. The signer is unchanged, so the voice renewal risk
+of step 1 stands.
 
 ## Decision log
 
