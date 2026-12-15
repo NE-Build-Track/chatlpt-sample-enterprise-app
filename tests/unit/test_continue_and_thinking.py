@@ -5,11 +5,19 @@ from uuid import uuid4
 
 import pytest
 
-from chatlpt.contracts import ChatTurn, Message, NewMessage, NewUser, ReplyChunk, TokenUsage
+from chatlpt.config import Settings
+from chatlpt.contracts import ChatTurn, Message, ModelInfo, NewMessage, NewUser, ReplyChunk, TokenUsage
 from chatlpt.errors import InvalidRequest, NotFound
 from chatlpt.runtime import Application
 from chatlpt.services.history import chain_text, turns_from
-from chatlpt.testing import MemoryStore, ScriptedBackend
+from chatlpt.testing import (
+    FixedClock,
+    MemoryStore,
+    PlainHasher,
+    ScriptedBackend,
+    ScriptedImageBackend,
+    StaticPrices,
+)
 from tests.unit.test_chat import collect
 
 NOW = __import__("datetime").datetime(2026, 10, 19, tzinfo=__import__("datetime").UTC)
@@ -60,6 +68,41 @@ async def test_thinking_level_reaches_the_backend(application: Application, back
     await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
     params = backend.calls[0][2]
     assert params.include_reasoning is False and params.continue_final_message is False
+
+
+async def test_a_model_that_does_not_think_is_never_asked_to(
+    settings: Settings, store: MemoryStore, backend: ScriptedBackend, clock: FixedClock
+) -> None:
+    """Not by the conversation's level, and not by the nudge a tool offer gives a reply with thinking off."""
+
+    class Declared:
+        def model_from_discovery(self, app: str) -> ModelInfo | None:
+            return ModelInfo(app=app, model_id="qwen2.5-7b", max_model_len=16384, observed_at=clock.now())
+
+        def thinks(self, app: str) -> bool:
+            return False
+
+    application = Application(
+        settings,
+        store=store,
+        backend=backend,
+        clock=clock,
+        hasher=PlainHasher(),
+        prices=StaticPrices(),
+        oauth={},
+        metadata=Declared(),
+        image_backend=ScriptedImageBackend(),
+    )
+    user = await application.auth.signup(NewUser(email="n@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    assert conversation.thinking == "medium"
+    for level in ("high", "off"):
+        await application.conversations.set_thinking(user, conversation.id, level)  # type: ignore[arg-type]
+        await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+        params = backend.calls[-1][2]
+        assert backend.tools_offered[-1], "the image tool was not offered"
+        assert not params.include_reasoning, level
+        assert params.thinking_token_budget is None and params.reasoning_effort is None, level
 
 
 async def test_continue_sends_the_partial_answer_as_the_final_turn(

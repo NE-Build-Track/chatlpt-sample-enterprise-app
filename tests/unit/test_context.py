@@ -57,6 +57,9 @@ async def test_discovery_metadata_wins_and_costs_nothing() -> None:
                 app=app, model_id="Qwen3.8-27B", max_model_len=131072, observed_at=FixedClock().now()
             )
 
+        def thinks(self, app: str) -> bool:
+            return True
+
     backend, store, clock = ScriptedBackend(max_model_len=40_960), MemoryStore(), FixedClock()
     context = ContextService(
         backend, store, clock, ttl=timedelta(hours=24), override=None, metadata=Advertised()

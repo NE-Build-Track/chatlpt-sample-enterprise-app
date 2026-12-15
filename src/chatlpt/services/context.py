@@ -71,6 +71,10 @@ class ContextService:
         )
         return LAST_RESORT_WINDOW
 
+    def thinks(self, app: str) -> bool:
+        """Whether the model may be asked to think. Yes, unless a runner declares otherwise (D35)."""
+        return self._metadata is None or self._metadata.thinks(app)
+
     async def model(self, app: str) -> ModelInfo | None:
         return await self._cache.get_model_info(app)
 

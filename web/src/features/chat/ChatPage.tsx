@@ -125,7 +125,7 @@ export function ChatPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {conversation.data && (
+      {conversation.data && model.data?.thinking_available !== false && (
         <div className="flex justify-end px-4">
           <ThinkingSelect conversationId={conversationId} value={conversation.data.conversation.thinking} />
         </div>

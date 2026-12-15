@@ -660,6 +660,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "thinking_available": {
+            "default": true,
+            "title": "Thinking Available",
+            "type": "boolean"
           }
         },
         "required": [

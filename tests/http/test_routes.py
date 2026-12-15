@@ -192,7 +192,8 @@ async def test_image_route_serves_the_owner_only(
     application.chat._images = application.images
     await signup(client, "alice@example.com")
     conversation_id = (await client.post("/api/conversations")).json()["id"]
-    assert (await client.get("/api/model")).json()["images_available"] is True
+    model = (await client.get("/api/model")).json()
+    assert model["images_available"] is True and model["thinking_available"] is True
     backend.scripts = [
         [
             ReplyChunk(

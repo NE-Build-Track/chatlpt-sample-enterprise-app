@@ -142,6 +142,21 @@ async def test_the_runner_standards_envelope_names_the_model_and_its_window() ->
     assert silent.model_from_discovery(APP) is None
 
 
+async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:
+    """The engine may pick any runner of the app, so one that answers without reasoning decides for all."""
+
+    def runner_saying(default: str | None, host: str) -> Runner:
+        reasoning = {} if default is None else {"reasoning": {"default": default}}
+        return chat(f"https://{host}", json.dumps({"runner_contract": 1, **reasoning}))
+
+    for declared, thinks in (((None,), True), (("on",), True), (("off",), False), (("on", "off"), False)):
+        runners = [runner_saying(default, f"r{i}.example") for i, default in enumerate(declared)]
+        discovery = filtered(Listed(*runners), frozenset())
+        await discovery.fetch()
+        assert discovery.thinks(APP) is thinks, declared
+    assert filtered(Listed(), frozenset()).thinks(APP) is True  # nothing read yet
+
+
 async def test_the_engines_own_reader_feeds_the_filter() -> None:
     """The real engine: builder-core's reader over a livepeer/node-format document, decorated as
     ``build_engine`` decorates it. The address-origin rule (D63) comes from the engine, not a fake."""

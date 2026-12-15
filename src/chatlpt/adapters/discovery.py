@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 from livepeer_builder import Runner
 from livepeer_builder.protocols import DiscoverySource
 
-from chatlpt.adapters.envelope import read_envelope
+from chatlpt.adapters.envelope import RunnerEnvelope, read_envelope
 from chatlpt.contracts import ModelInfo
 from chatlpt.protocols import Clock
 
@@ -41,21 +41,24 @@ class FilteredDiscovery:
         self._hosts = hosts
         self._clock = clock
         self._models: dict[str, ModelInfo] = {}
+        self._without_thinking: frozenset[str] = frozenset()
 
     async def fetch(self) -> tuple[Runner, ...]:
         """The inner source's runners for our apps on approved hosts. Its errors propagate: the engine
         keeps its last good snapshot and reports the error in health."""
         ours = [runner for runner in await self._inner.fetch() if runner.app in self._apps]
         kept = [runner for runner in ours if self._host_ok(runner.url) and not _per_token(runner)]
+        envelopes = [(runner.app, read_envelope(runner.metadata)) for runner in kept]
         advertised: dict[str, list[ModelInfo]] = {}
-        for runner in kept:
-            info = self._parse(runner.app, runner.metadata)
+        for app, envelope in envelopes:
+            info = self._model(app, envelope)
             if info is not None:
-                advertised.setdefault(info.app, []).append(info)
+                advertised.setdefault(app, []).append(info)
         for app, infos in advertised.items():
             # Orchestrators advertise different limits for the same app (19 October: 40960 vs 131072). The
             # engine may pick any of them, so the smallest window is the one every reply fits in.
             self._models[app] = min(infos, key=lambda m: m.max_model_len)
+        self._without_thinking = frozenset(app for app, e in envelopes if e.reasoning_default == "off")
         if len(kept) < len(ours):
             _LOG.debug(
                 "discovery filtered", extra={"event": "discovery.filtered", "dropped": len(ours) - len(kept)}
@@ -65,14 +68,16 @@ class FilteredDiscovery:
     def model_from_discovery(self, app: str) -> ModelInfo | None:
         return self._models.get(app)
 
+    def thinks(self, app: str) -> bool:
+        return app not in self._without_thinking
+
     def _host_ok(self, url: str) -> bool:
         if not self._hosts:
             return True
         host = urlparse(url).hostname
         return host is not None and host.lower() in self._hosts
 
-    def _parse(self, app: str, metadata: str | None) -> ModelInfo | None:
-        envelope = read_envelope(metadata)
+    def _model(self, app: str, envelope: RunnerEnvelope) -> ModelInfo | None:
         if envelope.context_tokens is None:
             return None
         return ModelInfo(

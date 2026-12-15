@@ -134,6 +134,7 @@ export const ModelOut = z.object({
   reason: z.string().nullable(),
   images_available: z.boolean().default(false),
   image_app: z.string().nullable().optional(),
+  thinking_available: z.boolean().default(true),
   model: ModelInfo.nullable(),
   prices: PriceTable,
 });
