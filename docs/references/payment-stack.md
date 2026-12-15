@@ -82,7 +82,10 @@ Run a worker with `uv run chatlpt serve`, or run the image (`deploy/Dockerfile`)
 volume on `/data`. `deploy/compose.yaml` is not set up for one: it sets `LPB_DISCOVERY_URL` to its own
 discovery service, which wins over `.env`, and starts a clearinghouse and a signer the worker would not use.
 
-`platform.yaml` deploys the image as a preview on the Hickory platform, for testing. A preview has no disk,
+`platform.yaml` deploys the image as a preview on the Hickory platform, for testing. MCP on that preview
+uses the Keycloak realm already at `https://issuer.eliteencoder.net/realms/livepeer`, not
+`deploy/keycloak/`; the settings and the two clients it still needs are in
+[On the Hickory preview](../RELIABILITY.md#on-the-hickory-preview). A preview has no disk,
 so every deploy or restart starts empty: accounts, conversations, pictures and the users' payment keys are
 gone. What those users had left stays allotted to them until their allocations are revoked at the
 clearinghouse, which returns it to the grant, so set `CHATLPT_USER_ALLOTMENT_USD` low there. Not for

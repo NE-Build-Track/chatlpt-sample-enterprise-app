@@ -70,6 +70,12 @@ The tenant's existing user connected the Keycloak test account, so nothing new w
 Still not run: ChatGPT (step 7), a picture through `chatlpt_ask`, the compose overlay as a whole, and a real Google or
 GitHub sign-in.
 
+2026-12-15 — **The Hickory preview can use the issuer it already has.** The preview's branch already contains
+this plan and `platform.yaml`. `https://issuer.eliteencoder.net/realms/livepeer` is Keycloak, sends the token
+type this plan requires, and already publishes the scopes. The settings are written in
+[RELIABILITY](../../RELIABILITY.md#on-the-hickory-preview). They are not applied: the realm does not yet have
+ChatLPT's two clients, and `CHATLPT_MCP_ENABLED` without them makes the process refuse to start.
+
 ## Decision log
 
 - **The link is (issuer, subject), proved by a round trip, never an email.** Matching emails would hand an
@@ -85,6 +91,8 @@ GitHub sign-in.
   name `run_job`. Taking them off the list is possible and is the owner's call.
 - **A token without `jobs.run` is refused whole,** though our tools do not need the engine's permission:
   otherwise a sign-in that was asked for reading only could spend through `chatlpt_ask`.
+- **The Hickory preview uses the existing `livepeer` realm, not a Keycloak of its own.** That realm already
+  serves the production engine. ChatLPT adds two clients there and does not reuse the console's audience.
 - **`mount_mcp` and `actor_of` are used although builder-core's public modules do not export them.** Its
   `docs/contracts/mcp.md` tells an embedder to import them from where they are; the structure test allows
   exactly those two names. Exporting them there first, as that test's rule asks, is a follow-up for builder-core.
