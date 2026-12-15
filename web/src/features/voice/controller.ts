@@ -2,8 +2,9 @@
 //
 // The browser talks only to ChatLPT: POST start, then the call's same-origin WebSocket. It sends the
 // microphone as 24 kHz PCM16 (input_audio_buffer.append) and relies on the runner's server VAD. It plays
-// response.audio.delta through a bounded queue. When the user starts speaking over a reply it stops
-// playback at once, drops that reply's late chunks and truncates the item at what was actually heard.
+// response.audio.delta through a bounded queue. When the user starts speaking over a reply, or hangs up, it
+// stops playback at once, drops that reply's late chunks and truncates the item at what was actually heard:
+// also in the silence between a slow runner's bursts, so a reply cut there keeps what was heard.
 // Transcripts are kept by the server; the page refreshes its bubbles on chatlpt.message.
 import type { GeneratedImage, Message, VoiceCall, VoiceEnding, VoiceStarted } from "@/api/schemas";
 import type { Mic, Player } from "./audio";
@@ -46,6 +47,7 @@ export class VoiceController {
   private call: VoiceCall | null = null;
   private frames = new FrameBuffer();
   private discarded = new Set<string>(); // reply items the user talked over: their late audio is dropped
+  private finished = new Set<string>(); // reply items the runner finished sending (response.audio.done)
   private partialText = "";
   private ended = false;
   state: VoiceState = "idle";
@@ -84,6 +86,7 @@ export class VoiceController {
   hangUp(): void {
     if (this.ended) return;
     if (this.socket?.readyState === OPEN) {
+      this.cutReply(); // what was heard of a reply still being spoken is kept
       this.socket.send(JSON.stringify({ type: "chatlpt.hangup" })); // the server ends it and says so
       return;
     }
@@ -123,7 +126,10 @@ export class VoiceController {
         break;
       }
       case "input_audio_buffer.speech_started":
-        this.bargeIn();
+        this.cutReply();
+        break;
+      case "response.audio.done":
+        if (itemId) this.finished.add(itemId);
         break;
       case "response.audio.delta":
         if (!this.discarded.has(itemId) && typeof event.delta === "string" && this.player) {
@@ -145,13 +151,14 @@ export class VoiceController {
     }
   }
 
-  /** The user spoke over a reply: silence it now and keep only what they heard. */
-  private bargeIn() {
+  /** The user spoke over a reply or hung up: silence it now and keep only what they heard. A reply the
+   * runner finished sending and the user heard to its end is left whole. */
+  private cutReply() {
     const cut = this.player?.flush() ?? null;
     this.partialText = "";
     this.listener.partial(null);
     if (this.state === "speaking") this.set("listening");
-    if (!cut || this.socket?.readyState !== OPEN) return;
+    if (!cut || (!cut.playing && this.finished.has(cut.itemId)) || this.socket?.readyState !== OPEN) return;
     this.discarded.add(cut.itemId);
     this.socket.send(
       JSON.stringify({ type: "conversation.item.truncate", item_id: cut.itemId, content_index: 0, audio_end_ms: cut.playedMs }),

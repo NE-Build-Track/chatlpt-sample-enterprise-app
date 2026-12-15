@@ -41,6 +41,7 @@ class FakeSocket implements SocketLike {
 
 class FakePlayer implements Player {
   queued: { itemId: string; samples: number }[] = [];
+  heard: string | null = null; // the reply heard last, still known after its audio has played out
   closed = false;
   playedMs = 640;
   get playing() {
@@ -48,12 +49,18 @@ class FakePlayer implements Player {
   }
   enqueue(itemId: string, pcm: Int16Array) {
     this.queued.push({ itemId, samples: pcm.length });
+    this.heard = itemId;
     return true;
   }
-  flush() {
-    const first = this.queued[0];
+  /** Everything queued has been played: a gap while the runner speaks its next burst. */
+  drain() {
     this.queued = [];
-    return first ? { itemId: first.itemId, playedMs: this.playedMs } : null;
+  }
+  flush() {
+    const [heard, playing] = [this.heard, this.playing];
+    this.queued = [];
+    this.heard = null;
+    return heard ? { itemId: heard, playedMs: this.playedMs, playing } : null;
   }
   close() {
     this.closed = true;
@@ -115,6 +122,43 @@ describe("VoiceController", () => {
     expect(t.player.queued).toEqual([]);
     t.socket.server(delta("a2")); // the next reply plays
     expect(t.player.queued.map((q) => q.itemId)).toEqual(["a2"]);
+  });
+
+  it("cuts a reply the runner is still sending in the silence between its bursts", async () => {
+    const t = setup();
+    await t.controller.start("c");
+    t.socket.server({ type: "chatlpt.live", call: STARTED.call });
+    t.socket.server(delta("a1"));
+    t.player.drain();
+    t.socket.server({ type: "input_audio_buffer.speech_started" });
+    expect(t.socket.sent.at(-1)).toEqual({ type: "conversation.item.truncate", item_id: "a1", content_index: 0, audio_end_ms: 640 });
+    t.socket.server(delta("a1")); // its next burst, after the cut
+    expect(t.player.queued).toEqual([]);
+  });
+
+  it("leaves a reply heard to its end alone, and cuts one still playing after the runner finished it", async () => {
+    const t = setup();
+    await t.controller.start("c");
+    t.socket.server({ type: "chatlpt.live", call: STARTED.call });
+    t.socket.server(delta("a1"));
+    t.socket.server({ type: "response.audio.done", item_id: "a1" });
+    t.player.drain();
+    t.socket.server({ type: "input_audio_buffer.speech_started" });
+    expect(t.socket.types()).not.toContain("conversation.item.truncate");
+    t.socket.server(delta("a2"));
+    t.socket.server({ type: "response.audio.done", item_id: "a2" });
+    t.socket.server({ type: "input_audio_buffer.speech_started" }); // a2 is still playing
+    expect(t.socket.sent.at(-1)).toMatchObject({ type: "conversation.item.truncate", item_id: "a2" });
+  });
+
+  it("hanging up mid-reply keeps what was heard: it cuts the reply, then hangs up", async () => {
+    const t = setup();
+    await t.controller.start("c");
+    t.socket.server({ type: "chatlpt.live", call: STARTED.call });
+    t.socket.server(delta("a1"));
+    t.player.drain();
+    t.controller.hangUp();
+    expect(t.socket.types()).toEqual(["conversation.item.truncate", "chatlpt.hangup"]);
   });
 
   it("passes kept messages on, and ends with the server's reason, releasing everything once", async () => {

@@ -225,6 +225,64 @@ async def test_an_interrupted_answer_keeps_what_was_heard(env: Env) -> None:
     assert answer.content == "The capital of" and answer.finish_reason == "interrupted"
 
 
+def _answers_truncation(link: FakeVoiceLink, heard: str, after_s: float = 0.02) -> None:
+    """The runner's side of a truncate, each answer a network's delay later: it is acknowledged, and a
+    retrieve gives the transcript heard."""
+
+    def later(event: dict[str, Any]) -> list[dict[str, Any]]:
+        asyncio.get_running_loop().call_later(after_s, link.emit, event)
+        return []
+
+    link.answer["conversation.item.truncate"] = lambda event: later(
+        {
+            "type": "conversation.item.truncated",
+            "item_id": event["item_id"],
+            "audio_end_ms": event["audio_end_ms"],
+        }
+    )
+    link.answer["conversation.item.retrieve"] = lambda event: later(
+        {
+            "type": "conversation.item.retrieved",
+            "item": {
+                "id": event["item_id"],
+                "role": "assistant",
+                "content": [{"type": "audio", "transcript": heard}],
+            },
+        }
+    )
+
+
+async def test_hanging_up_mid_answer_keeps_what_was_heard_before_the_call_ends(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        _answers_truncation(link, "Paris was founded")
+        link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
+        await until(lambda: client.of_type("response.audio.delta"))
+        # the page cuts the answer still being spoken, then hangs up at once
+        client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 2400})
+        client.say({"type": "chatlpt.hangup"})
+
+    call, link, _ = await run_call(env, script)
+    assert call.ending == "hangup"
+    assert {"type": "conversation.item.retrieve", "item_id": "a1"} in link.sent
+    [answer] = voice_messages(env)
+    assert answer.content == "Paris was founded" and answer.finish_reason == "interrupted"
+
+
+async def test_a_hang_up_waits_for_the_runners_answer_to_a_cut_only_so_long(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voice_relay, "TRUNCATE_SETTLE_S", 0.01)
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
+        await until(lambda: client.of_type("response.audio.delta"))
+        client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 2400})
+        client.say({"type": "chatlpt.hangup"})  # the runner never answers the truncate
+
+    call, _, _ = await run_call(env, script)
+    assert call.ending == "hangup" and voice_messages(env) == []
+
+
 async def test_a_spoken_picture_runs_once_per_runner_call_id_and_the_runner_continues(env: Env) -> None:
     draw = {
         "type": "function_call",

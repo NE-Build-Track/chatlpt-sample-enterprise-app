@@ -8,7 +8,8 @@ events stay here. ChatLPT adds its own events, all named ``chatlpt.*``.
 Transcripts are kept as conversation messages, once each: a message's id is derived from the call and the
 runner's item id, so a repeated event changes nothing. A reply the user talked over is truncated by the
 browser at what it played; the runner then gives the item's transcript up to that point, and the message
-keeps that and is marked ``interrupted``.
+keeps that and is marked ``interrupted``. The browser cuts the reply being spoken when it hangs up, too, so
+a hang-up waits a moment for the runner's answer before the call ends.
 
 The ``generate_image`` tool runs ChatLPT's own image service, at most once per runner call id.
 """
@@ -40,6 +41,7 @@ _LOG = logging.getLogger(__name__)
 CLIENT_FRAME_LIMIT = 256 * 1024  # ~2.7 s of 24 kHz PCM16 as base64; the browser sends ~100 ms frames
 MAX_IMAGES_PER_CALL = 3
 TOOL_SETTLE_S = 90.0  # a picture being drawn when the call ends is finished and kept, within this
+TRUNCATE_SETTLE_S = 3.0  # at hang-up, what was heard of a reply the browser cut is kept, within this
 HANGUP = "chatlpt.hangup"
 IMAGE_FAILED = "The picture could not be made."
 _FORWARDED = ("input_audio_buffer.", "conversation.item.", "response.")
@@ -99,6 +101,7 @@ class VoiceRelay:
         self._stop_ending: VoiceEnding = "hangup"
         self._tool_ids: set[str] = set()
         self._tools: set[asyncio.Task[None]] = set()
+        self._cut: dict[str, asyncio.Event] = {}  # replies the browser cut, until what was heard is kept
         self._turn_ended: float | None = None
         self._ended = False
         self.first_audio_ms: int | None = None
@@ -150,6 +153,13 @@ class VoiceRelay:
             task.cancel()
         await asyncio.gather(*self._tools, return_exceptions=True)
 
+    async def _kept_what_was_heard(self) -> None:
+        """Wait for the runner's answer to the browser's last cuts, so what was heard is kept; not long."""
+        waiting = [cut.wait() for cut in self._cut.values()]
+        if waiting:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.gather(*waiting), TRUNCATE_SETTLE_S)
+
     async def _stopped(self) -> VoiceEnding:
         await self._stop.wait()
         return self._stop_ending
@@ -171,9 +181,12 @@ class VoiceRelay:
             if not isinstance(event, dict):
                 continue
             if event.get("type") == HANGUP:
+                await self._kept_what_was_heard()
                 return "hangup"
             clean = client_event(event)
             if clean is not None:
+                if clean["type"] == "conversation.item.truncate":
+                    self._cut.setdefault(clean["item_id"], asyncio.Event())
                 await self._to_runner(clean)
         # the server's own shutdown closes the browser's socket before the app hears of the stop
         return "engine_stopped" if self._client.restarting else "disconnected"
@@ -214,6 +227,8 @@ class VoiceRelay:
                     if isinstance(part, dict)
                 )
                 await self._keep("assistant", item.get("id"), spoken, interrupted=True)
+                if (kept := self._cut.pop(str(item.get("id")), None)) is not None:
+                    kept.set()
         elif kind == "response.done":
             self._tool_calls(event.get("response"))
 
