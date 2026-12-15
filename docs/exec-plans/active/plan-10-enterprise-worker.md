@@ -18,8 +18,8 @@ without seeing each other.
 2. Start-up check: `CHATLPT_TENANT_ID` and `LPB_CLEARINGHOUSE_TENANT_ID` are the same tenant. Done.
 3. Two tenants at the clearinghouse, `chatlpt-a` and `chatlpt-b`, each with a $0.50 grant and its own key. Done.
 4. `lpb payments check` with each key (free). Done.
-5. A live run for each tenant: one chat, one image, one short voice call. Voice and images done ($0.0799).
-   **Chat is open:** no text runner on the preview's list can be paid by its wallet.
+5. A live run for each tenant: one chat, one image, one short voice call. Done: voice and images on 14 December
+   ($0.0799), chat on 15 December ($0.00024).
 6. Evidence, a section in [payment-stack](../../references/payment-stack.md) and a decision entry. Done.
 
 ## Acceptance
@@ -79,8 +79,10 @@ The voice agent's model client got its first word in 25 ms with four chats runni
 [record of changes](https://github.com/eliteprox/comfystream/blob/feat/voice-llm-chat-app/docs/handoffs/voice-llm-chat-app.md):
 app `chat`, a fixed $0.00012 per reply, at most four at once. The voice agent uses the same server in place of
 Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT both passed
-([orchestrators](../../references/orchestrators.md)). Open: one paid reply for each tenant, which needs its own
-go-ahead, and the retail price. ChatLPT still charges this model at Qwen3.8-27B's list price per million tokens.
+([orchestrators](../../references/orchestrators.md)). Then one paid reply
+for each tenant worked, for $0.00024 in all ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)),
+which finishes step 5. Open, for the owner: the retail price. ChatLPT still charges this model at Qwen3.8-27B's
+list price per million tokens, which came to $0.000051 for a reply that cost $0.00012.
 
 ## Decision log
 

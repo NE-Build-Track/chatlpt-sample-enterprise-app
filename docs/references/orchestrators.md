@@ -44,3 +44,4 @@ agent also uses. `CHATLPT_CHAT_APP=chat` selects it. Before any payment, the pre
 carried it, ChatLPT's filter kept it, and `ai1` quoted the preview's wallet instead of refusing it, as
 `ai.nullworks.xyz` had. ChatLPT started with it: chat and images available, the thinking menu hidden (D35).
 `hky` now offers only `blueclaw/chat/qwen4-35b-a3b`, priced per token (D33).
+One paid reply for each of two tenants followed ([evidence](evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)).

@@ -42,7 +42,9 @@ without calling the runner, which takes one call at a time. The third try, 65 s 
   before and after, and the next paid call repeated the allotment under its reference without moving money:
   each grant still had $0.25 unallocated.
 
-## Chat did not run
+## Chat did not run on 14 December
+
+It ran on 15 December, on another model ([below](#chat-ran-on-15-december)).
 
 The preview's runner list offers two text models.
 
@@ -60,3 +62,28 @@ The preview's runner list offers two text models.
 
   Its runner also publishes its context window as `limits.context_tokens`, not `max_context`, so ChatLPT
   would need `CHATLPT_CONTEXT_WINDOW_OVERRIDE=28672`.
+
+## Chat ran on 15 December
+
+`ai1` began to offer `chat`, Qwen2.5-7B at a fixed $0.00012 per reply
+([orchestrators](../orchestrators.md)). At 06:38 UTC each tenant sent one message, "In one short sentence, what
+is the capital of France?", from ChatLPT at `ddf6770` with `CHATLPT_CHAT_APP=chat` and the image tool off. The
+clearinghouse and signer pins were not read again.
+
+| | Tenant A | Tenant B |
+| --- | --- | --- |
+| Reply | "The capital of France is Paris." | the same |
+| Job | `a6acfd40`, one paid call | `8400c955`, one paid call |
+| Whole reply | 2.82 s, of which signing 1.67 s | 2.71 s, of which signing 1.50 s |
+| Tokens | 54 in, 8 out | 54 in, 8 out |
+| Network cost | $0.000119915193289519 | $0.000119915193289519 |
+| Spend at the clearinghouse, whole grant | $0.040060174327398049 | $0.040060174327398049 |
+
+- **Cost:** $0.00024 for both. The price is fixed: 62 tokens cost the same as a long reply would.
+- **Usage matches the jobs.** Each tenant's delivered and failed network cost in ChatLPT still adds up to exactly
+  what the clearinghouse charged. Each key saw one new row, its own.
+- **No new allotment.** Each grant still had $0.25 unallocated, after another restart.
+- **Retail was below cost.** ChatLPT charged $0.000051 for this reply, at Qwen3.8-27B's list price per million
+  tokens, which is not this model's. The network cost is $0.00012 however short the reply is.
+
+Not tested here: a long conversation, a picture asked for in a paid chat, several users at once.
