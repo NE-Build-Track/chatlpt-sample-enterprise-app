@@ -65,6 +65,8 @@ and plans checked in as artifacts.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
   Qwen list prices, with a minimum per reply; **wholesale** cost from the engine once Batteries reports it.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
+- **From other apps:** ask ChatLPT from Claude Code, ChatGPT or another MCP app, signed in with a company
+  account, with the same history and prices (D39, [setup](docs/RELIABILITY.md#use-from-mcp-apps)).
 - A minimal admin page: per-user tokens, retail, wholesale and margin.
 
 The full spec, with phase 2, is [docs/product-specs/chatlpt.md](docs/product-specs/chatlpt.md).
@@ -195,6 +197,7 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
+| `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps) |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
 | `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
 

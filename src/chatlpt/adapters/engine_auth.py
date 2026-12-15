@@ -7,24 +7,25 @@ looked up as a linked company account, never by email.
 The actor may only read. A token that may not spend (no ``jobs.run`` scope) is refused whole, because
 ``chatlpt_ask`` spends. The engine's own ``run_job`` is then refused by its policy: it would spend the user's
 allocation with no charge in ChatLPT's books.
+
+A good sign-in whose account is not connected is let in with no permission, so that ChatLPT's tools can tell
+the person where to connect it. Refused here, an MCP app only asks them to sign in again (D39).
 """
 
 from livepeer_builder import AccessDenied, ActorContext, AuthRequest
 from livepeer_builder.protocols import Authenticator
 
+from chatlpt.contracts import NOT_CONNECTED
 from chatlpt.protocols import IssuerLinkStore
 
 READS = frozenset({"discover", "jobs.read", "costs.read"})
 
 
 class LinkedUserAuthenticator:
-    def __init__(
-        self, inner: Authenticator, links: IssuerLinkStore, *, tenant_id: str, connect_url: str
-    ) -> None:
+    def __init__(self, inner: Authenticator, links: IssuerLinkStore, *, tenant_id: str) -> None:
         self._inner = inner
         self._links = links
         self._tenant_id = tenant_id
-        self._connect_url = connect_url
 
     async def authenticate(self, request: AuthRequest) -> ActorContext | None:
         token = await self._inner.authenticate(request)
@@ -33,12 +34,8 @@ class LinkedUserAuthenticator:
         if "jobs.run" not in token.permissions:
             raise AccessDenied("this sign-in may not spend: ask for the jobs.run scope")
         user = await self._links.user_by_issuer(token.auth.issuer, token.actor_id)
-        # 403, not 401: the sign-in is good, and a client answers a 401 by signing in again
-        if user is None:
-            raise AccessDenied(
-                "this company account is not connected to a ChatLPT account: connect it at "
-                f"{self._connect_url}"
-            )
+        if user is None:  # without ``auth``: the engine lists each person it is given as an actor to allot
+            return ActorContext(actor_id=NOT_CONNECTED, tenant_id=self._tenant_id)
         if user.disabled:
             raise AccessDenied("this ChatLPT account is disabled")
         return ActorContext(

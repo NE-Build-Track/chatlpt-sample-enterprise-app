@@ -1,12 +1,17 @@
 """An HTTP client over the wired Application (no engine, scripted backend)."""
 
 from collections.abc import AsyncIterator
+from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 
+from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.http import create_app
 from chatlpt.runtime import Application
+from chatlpt.services.images import ImageService
+from chatlpt.testing import ScriptedImageBackend, StaticImagePrices
 
 HEADERS = {"x-chatlpt": "1"}
 
@@ -25,3 +30,26 @@ async def signup(client: httpx.AsyncClient, email: str) -> dict[str, object]:
     )
     assert response.status_code == 201, response.text
     return dict(response.json())
+
+
+class FetchedPicture(LocalImageFiles):
+    """The real files on disk, with the download replaced: no network in tests."""
+
+    async def fetch(self, url: str) -> bytes:
+        return b"\xff\xd8\xffJPEG"
+
+
+def drawing(app: Application, folder: Path) -> ScriptedImageBackend:
+    """Let the assistant draw, with a scripted picture app."""
+    backend = ScriptedImageBackend()
+    app.images = ImageService(
+        backend,
+        FetchedPicture(folder / "images"),
+        app.store,
+        app.store,
+        StaticImagePrices(),
+        app.clock,
+        retention=timedelta(days=30),
+    )
+    app.chat._images = app.images
+    return backend

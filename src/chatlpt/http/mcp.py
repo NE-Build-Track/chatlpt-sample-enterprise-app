@@ -22,9 +22,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from chatlpt.contracts import Message, NewMessage, ReplyEvent, User
+from chatlpt.contracts import NOT_CONNECTED, GeneratedImage, Message, NewMessage, ReplyEvent, User
 from chatlpt.errors import AppError
-from chatlpt.runtime import Application, McpHost, public_url
+from chatlpt.runtime import CONNECT_PATH, Application, McpHost, public_url
 
 _LOG = logging.getLogger(__name__)
 Ctx = Context[Any, Any]
@@ -83,20 +83,20 @@ def _register(server: MCPServer[Any], app: Application) -> None:
             raise ToolError(str(error)) from error
         # detached, as on the web: a client that hangs up does not abandon a reply that is being paid for
         events = app.chat.start_reply(user, conversation.id, NewMessage(content=prompt))
-        done, problem = await _finished(events)
-        paid = [m.retail for m in done] + [image.retail for m in done for image in m.images]
+        done, drawn, problem = await _finished(events)
+        paid = [m.retail for m in done] + [image.retail for image in drawn]
         cost = sum((money.amount for money in paid if money is not None), Decimal(0))
         _log(user, "chatlpt_ask", jobs=[str(m.job_id) for m in done if m.job_id], cost_usd=str(cost))
-        if not done:
+        if not done and not drawn:
             raise ToolError(problem or "the reply failed")
         base = app.settings
         return Reply(
             conversation_id=conversation.id,
             conversation_url=public_url(base, f"/c/{conversation.id}"),
             text="\n\n".join(m.content for m in done if m.content),
-            images=[public_url(base, f"/api/images/{image.id}") for m in done for image in m.images],
+            images=[public_url(base, f"/api/images/{image.id}") for image in drawn],
             cost_usd=str(cost),
-            cut_off=done[-1].finish_reason == "length",
+            cut_off=bool(done) and done[-1].finish_reason == "length",
             problem=problem,
         )
 
@@ -123,22 +123,34 @@ def _register(server: MCPServer[Any], app: Application) -> None:
 async def _user(ctx: Ctx, app: Application) -> User:
     request = ctx.request_context.request
     assert request is not None  # served over HTTP only
+    actor_id = actor_of(request.scope).actor_id
+    if actor_id == NOT_CONNECTED:
+        raise ToolError(
+            "The user's company account is not connected to ChatLPT yet. Ask them to open "
+            f"{public_url(app.settings, CONNECT_PATH)}, connect it there, and then try again."
+        )
     try:
-        return await app.auth.current(UUID(actor_of(request.scope).actor_id))
+        return await app.auth.current(UUID(actor_id))
     except AppError as error:
         raise ToolError(str(error)) from error
 
 
-async def _finished(events: asyncio.Queue[ReplyEvent | None]) -> tuple[list[Message], str | None]:
-    """The finished messages (a picture and its caption are two), and the error that ended the reply."""
+async def _finished(
+    events: asyncio.Queue[ReplyEvent | None],
+) -> tuple[list[Message], list[GeneratedImage], str | None]:
+    """The finished messages, the pictures and the error that ended the reply. A picture is read as it is
+    drawn: it is charged then, and stays charged when the reply fails after it."""
     done: list[Message] = []
+    drawn: list[GeneratedImage] = []
     problem: str | None = None
     while (event := await events.get()) is not None:
         if event.type == "done" and event.message is not None:
             done.append(event.message)
+        elif event.type == "image" and event.image is not None:
+            drawn.append(event.image)
         elif event.type == "error":
             problem = event.error
-    return done, problem
+    return done, drawn, problem
 
 
 def _log(user: User, tool: str, **details: Any) -> None:

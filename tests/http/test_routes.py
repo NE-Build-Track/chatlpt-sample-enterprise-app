@@ -4,9 +4,10 @@ import json
 
 import httpx
 
+from chatlpt.contracts import ReplyChunk, ToolCall
 from chatlpt.runtime import Application
 from chatlpt.testing import ScriptedBackend
-from tests.http.conftest import signup
+from tests.http.conftest import drawing, signup
 
 
 async def test_health_without_engine_is_honest(client: httpx.AsyncClient) -> None:
@@ -155,41 +156,7 @@ async def test_patch_thinking_and_continue_route(client: httpx.AsyncClient, back
 async def test_image_route_serves_the_owner_only(
     client: httpx.AsyncClient, application, backend: ScriptedBackend, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
-    from datetime import timedelta
-
-    from chatlpt.adapters.images import LocalImageFiles
-    from chatlpt.contracts import ReplyChunk, ToolCall
-    from chatlpt.services.images import ImageService
-    from chatlpt.testing import ScriptedImageBackend, StaticImagePrices
-
-    class FetchFromMock:
-        """LocalImageFiles with the fetch replaced: no network in tests."""
-
-        def __init__(self) -> None:
-            self.inner = LocalImageFiles(tmp_path / "images")
-
-        async def fetch(self, url: str) -> bytes:
-            return b"\xff\xd8\xffJPEG"
-
-        def save(self, image_id, content_type, data):  # type: ignore[no-untyped-def]
-            return self.inner.save(image_id, content_type, data)
-
-        def path(self, relative: str) -> str:
-            return self.inner.path(relative)
-
-        def delete(self, relative: str) -> None:
-            self.inner.delete(relative)
-
-    application.images = ImageService(
-        ScriptedImageBackend(),
-        FetchFromMock(),
-        application.store,
-        application.store,
-        StaticImagePrices(),
-        application.clock,
-        retention=timedelta(days=30),
-    )
-    application.chat._images = application.images
+    drawing(application, tmp_path)
     await signup(client, "alice@example.com")
     conversation_id = (await client.post("/api/conversations")).json()["id"]
     model = (await client.get("/api/model")).json()

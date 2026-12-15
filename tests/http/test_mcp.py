@@ -26,13 +26,13 @@ from pydantic import SecretStr
 from chatlpt.adapters.engine_auth import LinkedUserAuthenticator
 from chatlpt.adapters.oauth import IssuerAccounts
 from chatlpt.config import Settings
-from chatlpt.contracts import IssuerIdentity, LeastCharge, NewUser, ReplyChunk, User
+from chatlpt.contracts import IssuerIdentity, LeastCharge, NewUser, ReplyChunk, TokenUsage, ToolCall, User
 from chatlpt.errors import ReplyFailed
 from chatlpt.http import create_app
 from chatlpt.runtime import Application, McpHost
 from chatlpt.runtime.engine import build_engine
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, ScriptedBackend, StaticPrices
-from tests.http.conftest import HEADERS, signup
+from tests.http.conftest import HEADERS, drawing, signup
 from tests.issuer import StubIssuer
 
 BASE = "http://localhost:3050"
@@ -128,9 +128,7 @@ async def served(
         apps={"a": LeastCharge(amount=Decimal(1), unit="fixed")},
         approved_hosts=frozenset(),
         clock=clock,
-        resolve=functools.partial(
-            LinkedUserAuthenticator, links=store, tenant_id=TENANT, connect_url=BASE + "/connect"
-        ),
+        resolve=functools.partial(LinkedUserAuthenticator, links=store, tenant_id=TENANT),
     )
     assert built is not None
     engine, _ = built
@@ -187,11 +185,21 @@ async def test_a_token_for_another_service_or_time_is_refused(served: Served, cl
     assert (await served.post(served.token("ann", **claims))).status_code == 401
 
 
-async def test_an_account_that_is_not_connected_is_told_where_to_connect(served: Served) -> None:
+async def test_an_account_that_is_not_connected_may_do_nothing_and_is_told_where_to_connect(
+    served: Served, backend: ScriptedBackend
+) -> None:
+    """By a tool, not by the gate: MCP apps answer a refused sign-in by asking for another one."""
     await served.person("ann@example.com", "ann")
-    refused = await served.post(served.token("stranger", email="ann@example.com"))  # an email proves nothing
-    assert refused.status_code == 403
-    assert f"connect it at {BASE}/connect" in refused.json()["detail"]
+    stranger = served.token("stranger", email="ann@example.com")  # an email proves nothing
+    async with served.mcp(stranger) as mcp:
+        for tool, arguments in (("chatlpt_ask", {"prompt": "Hi"}), ("chatlpt_conversations", {})):
+            assert f"{BASE}/connect" in refusal(await mcp.call_tool(tool, arguments))
+        me = structured(await mcp.call_tool("whoami", {}))
+        assert (me["actor_id"], me["permissions"]) == ("not-connected", [])
+        assert "offerings" in structured(await mcp.call_tool("list_offerings", {}))  # the network's, public
+        for tool in ("list_jobs", "get_allowance", "get_cost_summary"):
+            assert "access_denied" in refusal(await mcp.call_tool(tool, {}))
+    assert backend.calls == []
 
 
 async def test_a_disabled_user_and_a_token_that_may_not_spend_are_refused(served: Served) -> None:
@@ -296,6 +304,38 @@ async def test_a_reply_that_fails_is_a_tool_error_and_a_cut_one_says_so(
         assert structured(await mcp.call_tool("chatlpt_ask", {"prompt": "Hi"}))["cut_off"]
 
 
+@pytest.mark.parametrize("second_fails", [False, True])
+async def test_pictures_come_back_as_links_and_every_charge_is_in_the_cost(
+    served: Served, backend: ScriptedBackend, tmp_path: Path, second_fails: bool
+) -> None:
+    """A picture drawn before the reply failed was charged, so it is in the answer and in its cost."""
+    await served.person("ann@example.com", "ann")
+    pictures = drawing(served.app, tmp_path)
+    draw = pictures.generate
+
+    async def generate(*args: Any, **kwargs: Any) -> Any:
+        result = await draw(*args, **kwargs)
+        if second_fails:
+            pictures.fail_with = ReplyFailed("the second was refused", payment_sent=False)
+        return result
+
+    pictures.generate = generate  # type: ignore[method-assign]
+    tokens = ReplyChunk(kind="usage", usage=TokenUsage(prompt_tokens=12, completion_tokens=6))
+    calls = [ToolCall(id=str(n), name="generate_image", arguments={"prompt": f"p{n}"}) for n in (1, 2)]
+    backend.scripts = [
+        [*(ReplyChunk(kind="tool_call", tool_call=c) for c in calls), tokens, ReplyChunk(kind="done")],
+        [ReplyChunk(kind="content", text="Two cats."), tokens, ReplyChunk(kind="done", finish_reason="stop")],
+    ]
+    async with served.mcp(served.token("ann")) as mcp:
+        answer = structured(await mcp.call_tool("chatlpt_ask", {"prompt": "Draw two cats"}))
+    assert len(answer["images"]) == (1 if second_fails else 2)
+    assert all(link.startswith(BASE + "/api/images/") for link in answer["images"])
+    assert answer["text"] == ("" if second_fails else "Two cats.")
+    assert answer["problem"] == ("the second was refused" if second_fails else None)
+    booked = sum(record.retail.amount for record in served.store.records.values())
+    assert Decimal(answer["cost_usd"]) == booked > 0
+
+
 # -- connecting -------------------------------------------------------------------------------------
 
 
@@ -327,7 +367,8 @@ async def test_a_person_connects_uses_and_disconnects_their_account(served: Serv
             assert structured(await mcp.call_tool("whoami", {}))["actor_id"] == me["id"]
         assert (await web.delete("/api/connect")).status_code == 204
         assert (await web.get("/api/connect")).json()["account"] is None
-    assert (await served.post(served.token("ann-7"))).status_code == 403
+    async with served.mcp(served.token("ann-7")) as mcp:  # at once, with the token it already holds
+        assert "/connect" in refusal(await mcp.call_tool("chatlpt_conversations", {}))
 
 
 async def test_the_newest_proof_of_an_account_wins(served: Served, caplog: pytest.LogCaptureFixture) -> None:

@@ -35,6 +35,7 @@ from chatlpt.contracts.chat import (
 from chatlpt.contracts.common import Contract, Currency, Money
 from chatlpt.contracts.health import AppHealth, Check
 from chatlpt.contracts.identity import (
+    NOT_CONNECTED,
     UNCLAIMED_PREFIX,
     ClaimNeeded,
     IssuerIdentity,
@@ -57,6 +58,7 @@ from chatlpt.contracts.voice import (
 )
 
 __all__ = [
+    "NOT_CONNECTED",
     "UNCLAIMED_PREFIX",
     "AppHealth",
     "ChatParams",

@@ -56,6 +56,9 @@ class OAuthIdentity(Contract):
     display_name: str = ""
 
 
+NOT_CONNECTED = "not-connected"  # the MCP actor of a company account that is no ChatLPT user's: no user's id
+
+
 class IssuerIdentity(Contract):
     """A company account at the issuer of MCP's access tokens, linked to a ChatLPT user (D39).
 

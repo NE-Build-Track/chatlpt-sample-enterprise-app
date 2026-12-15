@@ -63,10 +63,12 @@ Each third-party package is confined to one module (enforced by `tests/structure
 
 | Package | Only in |
 | --- | --- |
-| `livepeer_builder` | `adapters/engine.py`, `adapters/engine_images.py`, `adapters/discovery.py`, `runtime/` (the composition root) |
+| `livepeer_builder` | `adapters/engine*.py`, `adapters/discovery.py`, `runtime/` (the composition root), `http/mcp.py` (mounts its MCP endpoint) |
+| `mcp`, `mcp_types` | `http/mcp.py` |
 | `livepeer_gateway` | nowhere: the engine owns the SDK; discovery decorates the engine's source |
 | `authlib` | `adapters/oauth.py` |
-| `httpx` | `adapters/oauth.py`, `adapters/images.py` |
+| `httpx` | `adapters/images.py` |
+| `httpx2` | `adapters/oauth.py` (the client `authlib` uses) |
 | `argon2` | `adapters/passwords.py` |
 | `sqlalchemy`, `alembic`, `aiosqlite` | `store/` |
 | `fastapi`, `starlette`, `itsdangerous` | `http/` |
@@ -81,6 +83,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 | Context window | `services/context.py` | [decisions D14](docs/design-docs/decisions.md) |
 | Billing (two books) | `services/billing.py`, `adapters/pricing.py` | [chatlpt.md#usage-and-cost](docs/product-specs/chatlpt.md#usage-and-cost) |
 | Images (model-driven) | `services/images.py`, `adapters/engine.py` (`EngineImages`), `adapters/images.py` | [decisions D25](docs/design-docs/decisions.md) |
+| MCP apps | `http/mcp.py`, `adapters/engine_auth.py`, `services/links.py` | [chatlpt.md#other-apps](docs/product-specs/chatlpt.md#other-apps) |
 | Admin | `services/admin.py` | [chatlpt.md#admin](docs/product-specs/chatlpt.md#admin) |
 
 ## The engine boundary
@@ -121,6 +124,18 @@ When the model answers with a `generate_image` tool call instead of text, the sa
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the
 engine, fetches the bytes from the runner's temporary URL onto the volume and writes the image's own
 ledger row, and a second model call with the tool result produces the caption as a separate message.
+
+## A question from an MCP app, end to end
+
+Plan 11, D39. `create_app` mounts the engine's MCP server (`mount_mcp`) when `CHATLPT_MCP_ENABLED` is set.
+
+1. The app finds the company's issuer at `/.well-known/oauth-protected-resource/mcp` and signs the person in there.
+2. Each request passes the engine's gate. Its token check is wrapped by `adapters/engine_auth.py`, which looks up
+   the token's (issuer, subject) in `issuer_links` and answers the website's actor for that user, allowed to
+   read only. `runtime/engine.py` installs the wrapper through the engine's `decorate` hook.
+3. `chatlpt_ask` (`http/mcp.py`) takes only the user's id from that actor and starts a normal reply with
+   `services/chat.py`, which pays with the user's own actor as on the website. It waits for the end and returns
+   the text, links to any pictures and what the user pays. If the app hangs up, the reply is finished and saved.
 
 ## A voice call, end to end
 

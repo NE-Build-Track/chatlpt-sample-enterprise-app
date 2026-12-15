@@ -83,6 +83,16 @@ Every assistant message records, and the UI shows:
 - Retail is always above what the network asks: a runner whose price is not safely below the least a customer
   pays is not used, and its app shows as unavailable (D38).
 
+### Other apps
+
+- With MCP on (D39), the profile menu has **Use in other apps**: connect a company account, see which one is
+  connected, disconnect it, and copy the address to give Claude Code, ChatGPT or another MCP app.
+- `chatlpt_ask(prompt, conversation_id?)` asks a question there, in a new conversation or one of the user's own.
+  It answers with the text, links to any pictures (they open in a browser signed in to ChatLPT) and what it cost
+  the user. The reply is in the sidebar like any other.
+- `chatlpt_conversations()` lists the user's conversations. It is free.
+- Until a company account is connected, both tools answer with the address of the Connect page.
+
 ### Admin
 
 - A minimal admin page: users, their token totals, retail, network spend (delivered, and failed paid

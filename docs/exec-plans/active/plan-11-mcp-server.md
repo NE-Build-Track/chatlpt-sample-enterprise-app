@@ -1,0 +1,64 @@
+# Plan 11 — ChatLPT as an MCP server
+
+## Goal
+
+A person uses ChatLPT from Claude Code, ChatGPT or another MCP app, signed in as themselves with their
+company account. Their questions are normal ChatLPT replies: saved in their conversations, charged at the
+retail price and paid from their own allocation (D39).
+
+## Scope
+
+- The engine's MCP server (builder-core ISS-30), mounted in ChatLPT's app over the embedded engine, with two
+  tools of ChatLPT's: `chatlpt_ask` and `chatlpt_conversations`.
+- Connecting a company account to a ChatLPT user, on a page of the website.
+- Off by default (`CHATLPT_MCP_ENABLED`). A local company sign-in for trying it (`deploy/keycloak/`).
+- Out of scope: ChatLPT calling other MCP servers (the next plan), and voice over MCP.
+
+## Steps
+
+1. Link a company account (issuer and subject) to a user, with a round trip to the issuer. Done.
+2. Resolve each MCP access token to that user; refuse a half-configured endpoint at start. Done.
+3. Mount the engine's MCP server and add the two tools. Done.
+4. The Connect page. Done.
+5. A free local run: Keycloak, the website and Claude Code's own sign-in. Done.
+6. One paid question from Claude Code (needs the owner's OK: about $0.00012 on the network).
+7. ChatGPT as a connector, which needs a public https address (needs the owner's OK).
+
+## Acceptance
+
+- No token is 401 and names where to sign in; a token for another service is 401.
+- `whoami` gives the website user's id, so both spend one allocation.
+- The engine's `run_job` is refused: it would spend with no charge in ChatLPT's books.
+- `chatlpt_ask` lands in that user's conversations with its retail charge; another user's conversation is not
+  found.
+- A company account that is not connected can spend nothing and is told where to connect it.
+- Claude Code asks one paid question, and the reply and both costs show on the website.
+
+## Progress
+
+2026-12-15 — **Steps 1 to 4 done.** `tests/http/test_mcp.py` runs the engine's own token check, gate and tools
+with the MCP SDK's client; only the issuer and the chat model are stand-ins.
+
+2026-12-15 — **Step 5 done, nothing paid.** ChatLPT ran on `localhost:3050` with the Keycloak realm of
+`deploy/keycloak/`. Claude Code 2.1.347 found the issuer from the endpoint, signed the test user in
+(`claude mcp login`) and connected. Before the account was connected, `chatlpt_conversations` answered with
+the Connect page's address; after it, `whoami` gave the website user's id and `run_job` was refused
+(`permission jobs.run required`). Not run: the compose overlay as a whole (its files were used one by one),
+and `chatlpt_ask` against the network.
+
+## Decision log
+
+- **The link is (issuer, subject), proved by a round trip, never an email.** Matching emails would hand an
+  account to whoever can set that address at the issuer, or had signed up here with it first.
+- **Its own table, not `identities`.** That table's `provider` is a fixed short name. If the issuer is changed,
+  an old link must not match another person who has the same subject at the new one.
+- **An account that is not connected is let in with no permission.** The approved plan said 401. Claude Code
+  answers both a 401 and a 403 with "Needs authentication" and keeps our message in its debug log, so the
+  person signs in again and again. Let in, they get the address of the Connect page from the tool.
+- **`run_job` and `cancel_job` stay listed and are refused.** The engine's server has them and its instructions
+  name `run_job`. Taking them off the list is possible and is the owner's call.
+- **A token without `jobs.run` is refused whole,** though our tools do not need the engine's permission:
+  otherwise a sign-in that was asked for reading only could spend through `chatlpt_ask`.
+- **`mount_mcp` and `actor_of` are used although builder-core's public modules do not export them.** Its
+  `docs/contracts/mcp.md` tells an embedder to import them from where they are; the structure test allows
+  exactly those two names.

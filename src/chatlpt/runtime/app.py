@@ -39,7 +39,7 @@ from chatlpt.protocols import (
     VoicePriceSource,
 )
 from chatlpt.runtime.engine import build_engine
-from chatlpt.runtime.mcp import CONNECT_PATH, McpHost, check_mcp, public_url
+from chatlpt.runtime.mcp import McpHost, check_mcp
 from chatlpt.services.admin import AdminService
 from chatlpt.services.auth import AuthService
 from chatlpt.services.billing import BillingService
@@ -86,7 +86,6 @@ def _linked_users(
         LinkedUserAuthenticator,
         links=links,
         tenant_id=settings.tenant_id,
-        connect_url=public_url(settings, CONNECT_PATH),
     )
 
 
