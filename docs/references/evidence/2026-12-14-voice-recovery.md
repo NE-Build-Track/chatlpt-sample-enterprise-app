@@ -1,4 +1,4 @@
-# 2026-12-14: voice calls, a clean stop and a crash, on builder-core v0.3.0rc3 (plan 09)
+# 2026-12-14: voice calls, a clean stop, a crash and a spoken picture, on builder-core v0.3.0rc3 (plan 09)
 
 Observed on 2026-12-14 (UTC 2026-12-15 01:18 to 01:21) on a local run, the same setup as
 [8 December](2026-12-08-voice-calls.md) apart from the pins below. ChatLPT ran on `:3050` from #12's head,
@@ -11,11 +11,11 @@ no microphone audio. Payment references are shortened here.
 
 | What | Value |
 | --- | --- |
-| ChatLPT | `tasks/plan-09-network-voice` at `5ea0487` |
+| ChatLPT | `tasks/plan-09-network-voice` at `5ea0487` (the recovery calls), `9c5770f` (the browser call) |
 | builder-core | `livepeer-builder 0.3.0rc3`, `direct_url.json` commit `c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa` (tag `v0.3.0rc3`); `websockets` 17.4 |
 | Dev stack | Batteries `3ce0471`; signer and discovery livepeer/node `cafa3ce` (v1.0.11) |
 | The offering | `live/voice-agent` on `ai1.eliteencoder.net:8936`: persistent, capacity 1, 200231 wei/s; STT large-v3-turbo, LLM `Qwen4-35B-A3B`, TTS `Qwen3-TTS-12Hz-1.7B-CustomVoice` |
-| Voice | `serena` (`CHATLPT_VOICE_NAME`); the runner's inventory is `alloy` and `serena` |
+| Voice | `serena` for the recovery calls (`CHATLPT_VOICE_NAME`), the new default `alloy` for the browser call; the runner's inventory is `alloy` and `serena` |
 
 ## The default voice no longer exists on the runner
 
@@ -23,8 +23,14 @@ The first call used ChatLPT's default voice, `af_heart`, a Kokoro voice from the
 The runner now speaks with Qwen3-TTS (its inventory has been `alloy` and `serena` since
 [9 December](https://github.com/NE-Build-Track/livepeer-builder-core/blob/releases/m4/docs/references/evidence/2026-12-09-iss-27-live-sessions.md)).
 The session opened and was paid, but `POST /session` was refused with 400. ChatLPT closed the session and
-ended the call `setup_failed`. ChatLPT logs only the status code, not the runner's reason. Every later
-call set `CHATLPT_VOICE_NAME=serena`.
+ended the call `setup_failed`. ChatLPT logged only the status code, not the runner's reason. The
+recovery calls below set `CHATLPT_VOICE_NAME=serena`.
+
+The runner's source explains the 400. ComfyStream's `feat/voice-agent-runner` at `85d79f6` refuses a
+voice outside its list ("voice must be one of …"). Its default is `alloy` (`VOICE_DEFAULT_VOICE`), an
+OpenAI voice name it maps onto either speech engine: Kokoro's `af_alloy`, or Qwen3's one speaker,
+`serena`. `af_heart` was a Kokoro voice id. ChatLPT's default is now `alloy` (`9c5770f`), and a refused
+setup logs the runner's reason beside its status.
 
 ## A hang-up, a clean stop, a crash
 
@@ -44,17 +50,54 @@ re-raises the signal after a graceful shutdown.
 The restart after the crash ended the killed call `abandoned` before it served anything. The same user's
 next call went live 0.46 s after its start, not `busy`: the runner's one slot was free.
 
-## Cost
+## What the recovery calls cost
 
 The network was paid $1.449e-8 for the five sessions: seven Batteries rows, all `applied`. The refused
 setup has one row, its open's. As on 8 December, each of the next three calls has its open's row and one
-renewal 3 s later. The last call's rows were not yet synced when the server stopped. ChatLPT's retail for the four calls that went live was $0.034, at its
-placeholder price of $0.001 per live second.
+renewal 3 s later. The last call's rows were not yet synced when the server stopped. ChatLPT's
+retail for the four calls that went live was $0.034, at its placeholder price of $0.001 per live second.
+
+## A spoken picture and a barge-in, in the browser
+
+The speech was spoken by the runner itself in one session (`70f34c82`). ChatLPT's `EngineVoice` opened
+it for the same user, each phrase was sent as a text turn, and the spoken reply was saved as a WAV. All
+three came back word for word. `web/e2e/voice-smoke.mjs` then ran in headless Chromium against them,
+with the default voice `alloy` and the microphone a loop of three phrases with pauses: "What is the
+capital of France?" (10 s pause), "Please draw a picture of a red fox sitting in the snow during winter."
+(25 s), and "Tell me a long story about the history of Paris, with lots of detail." (15 s).
+
+| Check | Result |
+| --- | --- |
+| Call | `3aacb5c3`, session `5cf42b5d`: live 0.86 s after the click, ended `hangup` after 75 s, $0.075 retail |
+| The picture | the runner called `generate_image` once, with its own detailed prompt. The image runner refused the first job with 400 "Unsupported or invalid input" (paid, as on 8 December); ChatLPT asked again, and the second job drew in 33 s. One `chatlpt.image` reached the page |
+| The barge-in | the loop's next phrase cut the reply "Paris, same as" at 1909 ms of played audio; stored `interrupted`, and the page shows "interrupted: this is what you heard" |
+| After a reload | every stored message shown exactly once; no console errors |
+
+![The call's conversation after the reload: the fox, the story and the repeated question with no reply between them, and the interrupted reply](2026-12-14-voice-picture.png)
+
+**Spoken replies were lost.** The conversation kept five user turns, the picture's tool call and the
+interrupted reply, but not the three other spoken replies. The runner streamed their transcripts (1514
+deltas), but never sent their `response.audio_transcript.done`, so ChatLPT kept nothing of them. The
+new speech engine is slow and speaks a reply in sentence-sized bursts. One spoken turn through the relay
+(`f5e89036`) finished its two-sentence answer 10.5 s after the question, and a long story was still
+being spoken 30 s after it was asked (`0f2d9ab4`). A reply the user talks over in a gap between bursts,
+or that is still being spoken when the call ends, is therefore lost even though part of it was heard.
+The page truncates a reply only while audio is playing (`audio.ts` `flush` returns nothing otherwise),
+and a hang-up truncates nothing. With Kokoro on 8 December, replies finished before the next turn.
+
+## Cost
+
+| | Network |
+| --- | --- |
+| The recovery calls above | $1.449e-8 |
+| The speech session, the browser call, two probe calls | $1.55e-8 |
+| Two image jobs, the refused one and the drawn one | $0.0399 |
+
+Five more voice jobs failed while the dev signer was stopped by a parallel run (builder-core ISS-32's
+clearinghouse proof); the signer refused them before payment.
 
 ## Not checked here
 
-- A spoken turn, a barge-in and a spoken picture. The speech files of 8 December are gone. New ones
-  were to be spoken by the runner itself, but the dev stack's signer was stopped by a parallel paid run
-  (builder-core ISS-32's clearinghouse proof) before they were made.
+- A human listening check of the new voice.
 - A refused open whose recovery is `retry` ("busy") and a setup refused after payment (`setup_failed`)
   are covered by unit tests. The `setup_failed` path ran live above, from the runner's 400.
