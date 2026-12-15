@@ -10,7 +10,6 @@ from livepeer_builder.testing import FakeEngine
 from pydantic import SecretStr, ValidationError
 
 from chatlpt.config import Settings
-from chatlpt.contracts import LeastCharge
 from chatlpt.runtime import Application, package_version
 from chatlpt.runtime.engine import build_engine
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, StaticPrices
@@ -33,7 +32,7 @@ async def test_build_engine_is_none_without_engine_settings() -> None:
     """No LPB_DISCOVERY_URL means no EngineSettings at all (builder-core D63 requires the URL), signer or not."""
     built = await build_engine(
         None,
-        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset(),
         clock=FixedClock(),
     )
@@ -44,7 +43,7 @@ async def test_build_engine_is_none_without_a_signer(tmp_path: Path) -> None:
     # the signer pays and livepeer/node's discovery lists runners (builder-core D63); chat needs both
     built = await build_engine(
         engine_settings(tmp_path, discovery_url=DISCOVERY),
-        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset(),
         clock=FixedClock(),
     )
@@ -76,7 +75,7 @@ def test_engine_settings_from_env_is_none_only_when_the_discovery_url_is_missing
 async def test_build_engine_with_a_signer_and_discovery_wires_the_filtered_discovery(tmp_path: Path) -> None:
     built = await build_engine(
         engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY),
-        apps={"a": LeastCharge(amount=Decimal("1"), unit="fixed")},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset({"h"}),
         clock=FixedClock(),
     )

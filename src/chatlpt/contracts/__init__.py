@@ -3,7 +3,6 @@
 from chatlpt.contracts.billing import (
     ImageApi,
     ImagePriceTable,
-    LeastCharge,
     LedgerKind,
     NetworkTotals,
     PriceTable,
@@ -71,7 +70,6 @@ __all__ = [
     "GeneratedImage",
     "ImageApi",
     "ImagePriceTable",
-    "LeastCharge",
     "LedgerKind",
     "Login",
     "Message",

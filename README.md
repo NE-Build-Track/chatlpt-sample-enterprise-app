@@ -61,9 +61,9 @@ and plans checked in as artifacts.
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price
-  (ChatLPT's own, $0.05 per megapixel) and the network cost.
+  (fal's list price, $0.005 per megapixel) and the network cost.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
-  Qwen list prices, with a minimum per reply; **wholesale** cost from the engine once Batteries reports it.
+  Qwen list prices; **wholesale** cost from the engine once Batteries reports it.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
 - A minimal admin page: per-user tokens, retail, wholesale and margin.
 
@@ -78,8 +78,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
 | builder-core is pinned to `releases/m4` at `c180610` (persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
-| Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date, and at least $0.0003 per reply | D4, D38 |
-| A customer always pays more than the network asks; a runner whose price is not safely below ours is not used | D38 |
+| Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
 | One approved orchestrator, `ai1`, runs the chat app today | D8, D36 |
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
