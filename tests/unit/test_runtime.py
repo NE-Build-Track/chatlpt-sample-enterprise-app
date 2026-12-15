@@ -177,6 +177,26 @@ async def test_a_worker_whose_tenant_is_not_chatlpts_does_not_start(tmp_path: Pa
         await app.stop()
 
 
+async def test_pictures_are_not_sold_at_another_apps_price(tmp_path: Path) -> None:
+    """An ``.env`` older than D37 names the fal app and leaves the price file at what is now another app's."""
+    old = {
+        "database_url": f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        "session_secret": SecretStr("s"),
+        "pricing_file": str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        "image_app": "comfystream/fal-flux-schnell",
+        "image_api": "fal",
+    }
+    klein = str(ROOT / "config" / "pricing" / "flux-2-klein-4b.json")
+    fal = str(ROOT / "config" / "pricing" / "fal-flux-schnell.json")
+    with pytest.raises(ValueError, match=r"text-to-image.*comfystream/fal-flux-schnell.*IMAGE_PRICING_FILE"):
+        await Application.from_settings(Settings(**old, image_pricing_file=klein), None)
+    assert not (tmp_path / "app.db").exists()  # refused before anything is opened
+
+    for agreed in ({"image_pricing_file": fal}, {"image_pricing_file": klein, "tools_enabled": False}):
+        app = await Application.from_settings(Settings(**old, **agreed), None)
+        await app.stop()
+
+
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:
     from chatlpt.adapters.engine import StreamingEngineChat
 
