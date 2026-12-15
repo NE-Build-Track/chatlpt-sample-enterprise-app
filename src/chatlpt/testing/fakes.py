@@ -434,6 +434,11 @@ class MemoryStore:
     async def update_call(self, call: VoiceCall) -> None:
         self.calls[call.id] = call
 
+    async def end_call(self, call: VoiceCall, record: UsageRecord | None) -> None:
+        self.calls[call.id] = call
+        if record is not None:
+            await self.record(record)
+
     async def get_call(self, call_id: UUID) -> VoiceCall | None:
         return self.calls.get(call_id)
 

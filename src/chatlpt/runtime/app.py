@@ -146,7 +146,6 @@ class Application:
             store,
             self.conversations,
             store,
-            store,
             voice_prices or FileVoicePriceSource(Path(settings.voice_pricing_file)),
             self.images,
             clock,
