@@ -50,7 +50,7 @@ async def test_local_files_fetch_save_path_delete(tmp_path: Path) -> None:
 
 def test_image_price_table_loads_and_missing_file_fails() -> None:
     table = FileImagePriceSource(ROOT / "config" / "pricing" / "fal-flux-schnell.json").table()
-    assert str(table.price_per_unit) == "0.0075" and table.unit == "megapixel"
+    assert str(table.price_per_unit) == "0.003" and table.unit == "megapixel"
     with pytest.raises(InvalidRequest):
         FileImagePriceSource(ROOT / "config" / "pricing" / "nope.json")
     klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)

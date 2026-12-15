@@ -80,8 +80,8 @@ Every assistant message records, and the UI shows:
 - A conversation shows its running totals. **Usage** in the profile menu shows the user's totals for
   the month: replies, images, tokens, retail, and network delivered, failed and total.
 - Wholesale is never guessed from retail or the other way around.
-- Retail is always above what the network asks: a runner whose price is not safely below the least a customer
-  pays is not used, and its app shows as unavailable (D38).
+- Retail is what the customer pays from the price tables; keeping it above what the network asks is
+  the operator's job, not the app's (D38, superseded).
 
 ### Admin
 

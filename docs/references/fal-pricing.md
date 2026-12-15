@@ -6,7 +6,7 @@ ChatLPT charges fal's list price for a picture. The price is per megapixel, roun
 | Picture app | Network asks, per request | A sale may need two (T13) | Customer pays |
 | --- | --- | --- | --- |
 | `text-to-image`, the default (`flux-2-klein-4b.json`) | $0.02 (2026-12-15) | $0.04 | **$0.005** |
-| `comfystream/fal-flux-schnell` (`fal-flux-schnell.json`) | about $0.003 (2026-10-19) | $0.006 | **$0.0075** |
+| `comfystream/fal-flux-schnell` (`fal-flux-schnell.json`) | about $0.003 (2026-10-19) | $0.006 | **$0.003** |
 
 `text-to-image` draws 512×512 whatever the preset ([orchestrators.md](orchestrators.md)), so each picture is one megapixel.
 

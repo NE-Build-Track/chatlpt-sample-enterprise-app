@@ -17,7 +17,7 @@ A ChatGPT-style chat application that runs its model on the **Livepeer network**
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine, pays
 orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and shows two
 numbers under every reply: what the network actually charged (**wholesale**) and what the customer
-pays (**retail**), which is always above what the network asks.
+pays (**retail**).
 
 It is a **sample enterprise application**: a reference for embedding the engine in a Python backend,
 and a reference for building such an app agent-first, where the repository is the system of record.
