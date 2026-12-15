@@ -68,6 +68,13 @@ an error reported inside a stream. Deploying it is for the operators of `ai1`. S
 price, the retail table (no vendor lists this model any more, so there is no sourced price, D4), and a paid
 run, which needs its own go-ahead.
 
+2026-12-14 — **One copy of that model, not two.** `ai1` already runs Qwen2.5-7B beside the voice agent
+(`voice-llm`), so that server becomes the `chat` app and the voice agent goes back to calling it on the host,
+instead of Qwen4. This replaces the separate setup in `.local/plan-10/qwen25-runner/`. The change is in
+`eliteprox/comfystream`, branch `feat/voice-llm-chat-app` (`ebdfad31`), not deployed yet. Tested the same way, with
+no payment: ChatLPT used the image tool in 22 of 24 requests for a picture and left it alone in 23 of 24 others.
+The voice agent's model client got its first word in 25 ms with four chats running, against 17 ms idle.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
