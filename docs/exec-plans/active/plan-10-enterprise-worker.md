@@ -90,8 +90,9 @@ named "before v0.3.0rc3". The engine was stopped first: Railway migrates while t
 0017 must not run beside an engine that syncs costs. It was away for two minutes; the clearinghouse was not.
 The migration set no row aside. Both tenants' grants, allocations and usage read the same to the last digit,
 `lpb payments check` passes for each and for the engine, and each key reads its own user's allocation (200) and
-not the other tenant's (404). No paid job has run since. The signer is unchanged, so the voice renewal risk
-of step 1 stands.
+not the other tenant's (404). One paid chat for tenant A has worked since
+([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#after-the-clearinghouses-upgrade)). The
+signer is unchanged, so the voice renewal risk of step 1 stands.
 
 2026-12-15 — **The production clearinghouse now runs `v0.3.0rc3` too.** It went from a 25 November build to
 `c180610` (Deploy run 49498049764, Railway deployment `6d585837`, replacing `91e3b9c1`), after the backup "before v0.3.0rc3 (production clearinghouse, revision

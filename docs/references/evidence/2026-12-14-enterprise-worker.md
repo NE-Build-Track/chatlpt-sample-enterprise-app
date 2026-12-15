@@ -104,3 +104,24 @@ default apps (D36, D37). The test launcher allowed two paid picture requests at 
 The runner did not refuse the first request, as it had in both voice calls (T13). Why is not known.
 
 Not tested here: a long conversation, several users at once.
+
+### After the clearinghouse's upgrade
+
+The preview clearinghouse moved to builder-core `c180610` (`v0.3.0rc3`) on 15 December. At 15:26 UTC tenant A's
+user sent the question about France again, from ChatLPT at `aa3ce08` with `CHATLPT_CHAT_APP=chat` and the image
+tool off. The signer was not changed.
+
+| | |
+| --- | --- |
+| Reply | "The capital of France is Paris." |
+| Job | `881129b1`, one paid call, one usage row |
+| Whole reply | 2.9 s, of which signing 1.63 s |
+| Tokens | 54 in, 8 out |
+| Network cost | $0.00011868979248954 |
+| Retail | $0.0003 |
+| Spend at the clearinghouse, whole grant | $0.060596310996001495, equal to ChatLPT's delivered plus failed cost |
+
+- **No new allotment.** The restart replayed the user's allotment: the grant still had $0.25 unallocated.
+- **Tenant B was not touched.** Its spend is still $0.040060174327398049.
+- **Not covered:** a picture or a call since the upgrade, tenant B's own chat, and the preview's separate `engine`
+  service. ChatLPT brings its own engine, so this job did not pass through that one.
