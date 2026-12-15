@@ -98,4 +98,6 @@ charged less than it cost: with the 54 prompt tokens of the paid test, one under
 2026-12-15 — **`chat` is the default chat app** (D36, the owner's decision). Pricing is unchanged.
 
 2026-12-15 — **`text-to-image` is the default picture app** (D37, the owner's decision). Its retail price is unchanged
-and below its cost: $0.005 against about $0.04 while the runner refuses each first request (T13).
+and below its cost: $0.005 against $0.02, or $0.04 when the runner refuses the first request (T13). One picture asked for in a paid chat
+worked on the default apps, for $0.0204 in all
+([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#a-picture-asked-for-in-chat)).

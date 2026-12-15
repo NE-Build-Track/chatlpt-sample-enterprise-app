@@ -86,4 +86,21 @@ clearinghouse and signer pins were not read again.
 - **Retail was below cost.** ChatLPT charged $0.000051 for this reply, at Qwen3.8-27B's list price per million
   tokens, which is not this model's. The network cost is $0.00012 however short the reply is.
 
-Not tested here: a long conversation, a picture asked for in a paid chat, several users at once.
+### A picture asked for in chat
+
+At 06:51 UTC tenant A's user sent "Draw a watercolor lighthouse at sunset.", from ChatLPT at `7339c3a` on its
+default apps (D36, D37). The test launcher allowed two paid picture requests at most; one was made.
+
+| | |
+| --- | --- |
+| Model's choice | called `generate_image` once, with its own longer prompt, after 3.7 s |
+| Picture | 512×512 PNG, 492 KB, drawn on the first request; the runner took 29.6 s. The model had asked for `landscape_16_9` |
+| Caption | three sentences that describe the picture, no link or Markdown image |
+| Whole turn | 38.1 s |
+| Network cost | $0.020175342762957506 for the picture, $0.0001210520565782 for each of the two replies; $0.0204 in all |
+| Retail | $0.005 for the picture, $0.0006903 for the two replies |
+| Spend at the clearinghouse, whole grant | $0.060477621203511955, equal to ChatLPT's delivered plus failed cost |
+
+The runner did not refuse the first request, as it had in both voice calls (T13). Why is not known.
+
+Not tested here: a long conversation, several users at once.

@@ -28,5 +28,5 @@ The app asks this runner for 512×512 whatever the preset ([orchestrators.md](or
 every image is one billed megapixel: $0.005 retail.
 
 The network's wholesale price for `text-to-image` on ai1.eliteencoder.net was a fixed
-11,125,095,244,150 wei per run, about **$0.02**, on 2026-11-18, and still $0.02 on 2026-12-15. The runner has refused each first request
-and drawn the second, and both are paid (T13), so a picture has cost about **$0.04** against $0.005 retail.
+11,125,095,244,150 wei per run, about **$0.02**, on 2026-11-18, and still $0.02 on 2026-12-15. The runner sometimes refuses a first request
+and draws the second, and both are paid (T13), so a picture costs **$0.02 or $0.04** against $0.005 retail.
