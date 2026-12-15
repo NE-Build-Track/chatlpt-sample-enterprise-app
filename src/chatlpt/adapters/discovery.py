@@ -54,10 +54,9 @@ class FilteredDiscovery:
             info = self._model(app, envelope)
             if info is not None:
                 advertised.setdefault(app, []).append(info)
-        for app, infos in advertised.items():
-            # Orchestrators advertise different limits for the same app (19 October: 40960 vs 131072). The
-            # engine may pick any of them, so the smallest window is the one every reply fits in.
-            self._models[app] = min(infos, key=lambda m: m.max_model_len)
+        # Orchestrators advertise different limits for the same app (19 October: 40960 vs 131072). The
+        # engine may pick any of them, so the smallest window is the one every reply fits in.
+        self._models = {app: min(infos, key=lambda m: m.max_model_len) for app, infos in advertised.items()}
         self._without_thinking = frozenset(app for app, e in envelopes if e.reasoning_default == "off")
         if len(kept) < len(ours):
             _LOG.debug(

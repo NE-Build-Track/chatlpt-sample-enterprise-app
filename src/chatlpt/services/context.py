@@ -76,7 +76,10 @@ class ContextService:
         return self._metadata is None or self._metadata.thinks(app)
 
     async def model(self, app: str) -> ModelInfo | None:
-        """What the app's runners say of their model now, else what was last cached. Never a paid call."""
+        """What the app's runners say of their model now, else what was last cached; None while no runner can
+        be asked. Never a paid call."""
+        if self._backend is None or not self._backend.ready()[0]:
+            return None
         return self._advertised(app) or await self._cache.get_model_info(app)
 
     def _advertised(self, app: str) -> ModelInfo | None:

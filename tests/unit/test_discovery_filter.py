@@ -62,6 +62,16 @@ async def test_filter_keeps_only_the_chat_app_on_approved_hosts_and_remembers_me
     assert discovery.model_from_discovery("other/app") is None
 
 
+async def test_a_runner_that_left_is_no_longer_the_apps_model() -> None:
+    inner = Listed(chat("https://one.example"))
+    discovery = filtered(inner, frozenset())
+    await discovery.fetch()
+    assert discovery.model_from_discovery(APP) is not None
+    inner.runners = [chat("https://two.example", metadata=None)]  # the one left says nothing of its model
+    await discovery.fetch()
+    assert discovery.model_from_discovery(APP) is None
+
+
 async def test_empty_host_list_means_any_host_and_bad_metadata_is_ignored() -> None:
     inner = Listed(
         chat("https://anyone.example", metadata="not json"),
