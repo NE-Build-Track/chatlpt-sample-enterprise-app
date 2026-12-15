@@ -284,20 +284,64 @@ async def test_a_hang_up_waits_for_the_runners_answer_to_a_cut_only_so_long(
     assert call.ending == "hangup" and voice_messages(env) == []
 
 
-async def test_a_cut_the_runner_refuses_does_not_hold_up_the_hang_up(env: Env) -> None:
+def _refuses(event: dict[str, Any]) -> list[dict[str, Any]]:
+    error = {"code": "invalid_value", "param": "audio_end_ms", "event_id": event.get("event_id")}
+    return [{"type": "error", "error": error}]
+
+
+@pytest.mark.parametrize("refused", ["conversation.item.truncate", "conversation.item.retrieve"])
+async def test_a_cut_the_runner_refuses_does_not_hold_up_the_hang_up(env: Env, refused: str) -> None:
     async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        _answers_truncation(link, "never given")
+        link.answer[refused] = _refuses
         link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
         await until(lambda: client.of_type("response.audio.delta"))
         client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 2400})
-        await until(lambda: "conversation.item.truncate" in link.sent_types())
-        link.emit({"type": "error", "error": {"code": "invalid_value", "param": "audio_end_ms"}})
-        await until(lambda: client.of_type("error"))
         client.say({"type": "chatlpt.hangup"})
 
     started = asyncio.get_running_loop().time()
     call, _, _ = await run_call(env, script)
     assert call.ending == "hangup" and voice_messages(env) == []
     assert asyncio.get_running_loop().time() - started < voice_relay.TRUNCATE_SETTLE_S / 2
+
+
+async def test_an_error_about_something_else_does_not_lose_the_answer_being_cut(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        _answers_truncation(link, "Paris was founded")
+        link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
+        await until(lambda: client.of_type("response.audio.delta"))
+        client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 2400})
+        client.say({"type": "chatlpt.hangup"})
+        link.emit({"type": "error", "error": {"code": "response_cancel_not_active", "event_id": None}})
+
+    await run_call(env, script)
+    [answer] = voice_messages(env)
+    assert answer.content == "Paris was founded" and answer.finish_reason == "interrupted"
+
+
+async def test_the_runners_error_text_is_not_sent_to_the_browser(
+    env: Env, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = "connection refused: http://127.0.0.1:9000/v1"
+    failure = {"type": "server_error", "code": "generation_failed", "message": text, "param": None}
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "error", "error": failure})
+        link.emit({"type": "error", "error": "not an object"})
+        details = {"type": "failed", "error": failure}
+        link.emit({"type": "response.done", "response": {"status": "failed", "status_details": details}})
+        link.emit({"type": "response.done", "response": None})
+        await until(lambda: len(client.of_type("response.done")) == 2)
+        client.say({"type": "chatlpt.hangup"})
+
+    _, _, client = await run_call(env, script)
+    assert client.of_type("error") == [] and text not in json.dumps(client.sent)
+    assert client.of_type("response.done")[0] == {"type": "response.done", "response": {"status": "failed"}}
+    codes = [
+        getattr(r, "code", None) for r in caplog.records if getattr(r, "event", "") == "voice.runner_error"
+    ]
+    assert codes == ["generation_failed", None]
+    assert text not in caplog.text
 
 
 async def test_a_spoken_picture_runs_once_per_runner_call_id_and_the_runner_continues(env: Env) -> None:
