@@ -93,17 +93,24 @@ The migration set no row aside. Both tenants' grants, allocations and usage read
 not the other tenant's (404). No paid job has run since. The signer is unchanged, so the voice renewal risk
 of step 1 stands.
 
-2026-12-15 — **The production clearinghouse now runs `v0.3.0rc3` too; the production engine does not.** The
-clearinghouse went from a 25 November build to `c180610` (Deploy run 49498049764, Railway deployment
-`6d585837`, replacing `91e3b9c1`), after the backup "before v0.3.0rc3 (production clearinghouse, revision
+2026-12-15 — **The production clearinghouse now runs `v0.3.0rc3` too.** It went from a 25 November build to
+`c180610` (Deploy run 49498049764, Railway deployment `6d585837`, replacing `91e3b9c1`), after the backup "before v0.3.0rc3 (production clearinghouse, revision
 0016)", `2cb2f79c`. Its database went from 0016 to 0022 with the same rows; it held no usage or cost rows to
 set aside. It answered all 75 checks made during the rollout, and `lpb payments check` reads the same as before.
 Its one regular caller stopped on 4 December, so these checks, not live traffic, are the evidence.
-The production `engine` is a different case: it is not a worker but a `both` engine on Batteries, at revision
-0013, with 416 jobs stored and none in its log since 24 November. `v0.3.0rc3` refuses its settings until
-`LPB_JWT_TENANT_ID` (`default`, the old default) and `LPB_BATTERIES_GRANTS_TOKEN` (the old
-`LPB_BATTERIES_OPERATOR_TOKEN`) are set. With both, its real settings load. The migration from 0013 was tried on
-a nearly empty database only. It is untouched, and waits for a decision. ChatLPT uses neither production service.
+
+2026-12-15 — **The production `engine` followed, on the owner's go-ahead.** It is not a worker but a `both` engine
+on Batteries. It went from a 24 November build to `c180610` (Deploy run 49565931056, Railway deployment
+`782a7b71`, replacing `f23d95c7`), after the backup "before builder-core v0.3.0rc3", `d5ea8b89`. `v0.3.0rc3` refuses
+its old settings, so two were added first: `LPB_JWT_TENANT_ID` (`default`, the old default) and
+`LPB_BATTERIES_GRANTS_TOKEN`, a Railway reference to the existing `LPB_BATTERIES_OPERATOR_TOKEN`. The old engine
+was idle and was stopped first; the address was away for two minutes and a quarter. The database went from 0013
+to 0022 with every row kept (3,887 usage rows, 416 jobs, 25 access keys, 12 actors) and the same fees to the last
+digit. The access keys differ only in the name of one kind, `admin`, now `clearinghouse_admin`. `lpb payments check`
+passes for the signer, Batteries and its grants. No signed-in call and no paid job has been tried; its newest job is
+from 3 November. Its `/v1/admin/*` routes are gone (now `/v1/clearinghouse/*`), and `application_id` reads
+`tenant_id`. To roll back, restore that backup and roll Railway back to `f23d95c7`, which it still offers; the old build
+cannot run on the new database. ChatLPT uses neither production service.
 
 ## Decision log
 
