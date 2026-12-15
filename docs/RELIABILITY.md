@@ -88,7 +88,7 @@ The pin's migration head is still `0022`.
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
 | Timeout after payment | The reply is marked uncertain; its network cost shows once the engine has it, and counts as failed network spend. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
-| Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`; nothing is paid. |
+| Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
 | Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |
 | Voice: the call reaches its cap, or today's voice time | Ends `max_duration` or `quota`; silence counts. |
 | Voice: the user hangs up while the call connects | Ends `hangup`. Before the session is asked for, nothing is paid; while it opens, it is closed as soon as it is open. |
