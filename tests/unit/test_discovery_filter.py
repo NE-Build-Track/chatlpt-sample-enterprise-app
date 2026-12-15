@@ -3,9 +3,10 @@ runner metadata is remembered (D8, D14)."""
 
 import dataclasses
 import json
+from decimal import Decimal
 
 import pytest
-from livepeer_builder import EngineParts, Runner
+from livepeer_builder import EngineParts, PriceInfo, Runner
 from livepeer_builder.testing import make_engine, runner
 
 from chatlpt.adapters.discovery import FilteredDiscovery
@@ -98,6 +99,28 @@ async def test_a_runner_is_approved_by_the_host_the_engine_calls() -> None:
     assert [(r.url, r.orchestrator_url) for r in runners] == [
         ("https://hky.eliteencoder.net:8936/apps/runner/app", None)
     ]
+
+
+async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
+    """D33: the advertised price decides. The Qwen 3.8 runner's metadata says tokens, and it bills seconds."""
+
+    def priced(host: str, unit: str | None) -> Runner:
+        info = PriceInfo(price=Decimal("1"), currency="wei", unit=unit)
+        says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
+        return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
+
+    inner = Listed(
+        priced("by-token.example", "tokens"),
+        priced("by-million.example", "1M_Tokens"),
+        priced("by-second.example", "seconds"),
+        priced("by-request.example", "fixed"),
+    )
+    discovery = filtered(inner, frozenset())
+    kept = [r.url.split("/")[2] for r in await discovery.fetch()]
+    assert kept == ["by-second.example", "by-request.example"]
+    inner.runners = inner.runners[:2]
+    fresh = filtered(inner, frozenset())
+    assert await fresh.fetch() == () and fresh.model_from_discovery(APP) is None
 
 
 async def test_the_engines_own_reader_feeds_the_filter() -> None:

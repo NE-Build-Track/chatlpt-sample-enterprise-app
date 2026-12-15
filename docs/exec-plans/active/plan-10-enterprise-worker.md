@@ -19,7 +19,8 @@ without seeing each other.
 3. Two tenants at the clearinghouse, `chatlpt-a` and `chatlpt-b`, each with a $0.50 grant and its own key. Done.
 4. `lpb payments check` with each key (free). Done.
 5. A live run for each tenant: one chat, one image, one short voice call. Paid, about $0.04 to $0.08 in all.
-   Chat uses `blueclaw/chat/qwen4-35b-a3b`: the preview's runner list has no `qwen3.8-27b`.
+   Chat uses `anlivepeer/chat/gemma4-26b` ($0.00012 a request): the preview's runner list has no
+   `qwen3.8-27b`, and `qwen4-35b-a3b` is priced per token (D33).
 6. Evidence, a section in [payment-stack](../../references/payment-stack.md) and a decision entry.
 
 ## Acceptance

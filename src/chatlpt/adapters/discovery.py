@@ -1,4 +1,4 @@
-"""ChatLPT's discovery filter, a decorator over the engine's configured source (D8, D14).
+"""ChatLPT's discovery filter, a decorator over the engine's configured source (D8, D14, D33).
 
 The engine builds its default ``DiscoverySource`` from ``LPB_DISCOVERY_URL``: livepeer/node's
 ``livepeer-discovery``, which collects the listed orchestrators' runners (builder-core D63; the signer
@@ -9,6 +9,9 @@ each runner's ``metadata`` is read as the model's own statement of its context w
 A runner is approved by the host of its ``url``, the host the engine calls. Since D63 the engine sets
 ``orchestrator_url`` only when the entry's ``address`` has the same origin as that URL, and otherwise
 leaves it None and pays the URL's host, so the URL's host is also the one paid.
+
+A runner priced per token is dropped (D33), by its advertised price: a chat runner's ``metadata`` may say
+``tokens`` while it bills seconds.
 """
 
 import json
@@ -22,6 +25,11 @@ from chatlpt.contracts import ModelInfo
 from chatlpt.protocols import Clock
 
 _LOG = logging.getLogger(__name__)
+
+
+def _per_token(runner: Runner) -> bool:
+    unit = runner.price_info.unit if runner.price_info is not None else None
+    return unit is not None and "token" in unit.lower()
 
 
 class FilteredDiscovery:
@@ -38,7 +46,7 @@ class FilteredDiscovery:
         """The inner source's runners for our apps on approved hosts. Its errors propagate: the engine
         keeps its last good snapshot and reports the error in health."""
         ours = [runner for runner in await self._inner.fetch() if runner.app in self._apps]
-        kept = [runner for runner in ours if self._host_ok(runner.url)]
+        kept = [runner for runner in ours if self._host_ok(runner.url) and not _per_token(runner)]
         advertised: dict[str, list[ModelInfo]] = {}
         for runner in kept:
             info = self._parse(runner.app, runner.metadata)
