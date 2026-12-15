@@ -96,7 +96,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 - The engine's discovery source is decorated: `FilteredDiscovery` wraps the engine's own source (which
   reads livepeer/node's `livepeer-discovery` at `LPB_DISCOVERY_URL`, builder-core D63), keeps runners
   advertising our apps whose URL is on an approved orchestrator's host, and remembers each runner's
-  `metadata` (`model_id`, `max_context`) for the context window.
+  `metadata` (the model's name and context limit, read by `adapters/envelope.py`) for the context window.
 - A voice call is one engine session (`sessions.open/forward/connect/close`, builder-core ISS-27, D32),
   wrapped by `adapters/engine_voice.py` behind the `VoiceBackend` port; no other engine call carries it.
 - A reply is `jobs.stream` (D2, plan-06): SSE bytes as the runner produces them. Before 19 October it

@@ -123,6 +123,25 @@ async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
     assert await fresh.fetch() == () and fresh.model_from_discovery(APP) is None
 
 
+async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
+    """``runner_contract`` 1, as the standard's tool writes it for a chat runner: no ``max_context`` key."""
+    envelope = {
+        "runner_contract": 1,
+        "model": {"name": "qwen2.5-7b-instruct", "source": "hf:Qwen/Qwen2.5-7B-Instruct-AWQ"},
+        "endpoints": {"chat_completions": {"profile": "openai.chat.v2"}},
+        "limits": {"context_tokens": 16384},
+        "reasoning": {"default": "off"},
+    }
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    await discovery.fetch()
+    model = discovery.model_from_discovery(APP)
+    assert model is not None and (model.model_id, model.max_model_len) == ("qwen2.5-7b-instruct", 16384)
+    no_limit = {**envelope, "limits": {}}
+    silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
+    await silent.fetch()
+    assert silent.model_from_discovery(APP) is None
+
+
 async def test_the_engines_own_reader_feeds_the_filter() -> None:
     """The real engine: builder-core's reader over a livepeer/node-format document, decorated as
     ``build_engine`` decorates it. The address-origin rule (D63) comes from the engine, not a fake."""

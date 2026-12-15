@@ -7,7 +7,6 @@ as base64 inside the answer, and no URL.
 
 import base64
 import binascii
-import json
 import logging
 from typing import Any
 from uuid import UUID
@@ -27,6 +26,7 @@ from livepeer_builder import (
 
 from chatlpt.adapters.engine import failure_from
 from chatlpt.adapters.engine_actors import EngineActors
+from chatlpt.adapters.envelope import read_envelope
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
 _LOG = logging.getLogger(__name__)
@@ -125,17 +125,6 @@ def _png_size(image: bytes) -> tuple[int, int] | None:
     return (width, height) if width > 0 and height > 0 else None
 
 
-def _model_name(metadata: str | None) -> str | None:
-    """``model.name`` from a runner's envelope, the name the profile's ``model`` field takes."""
-    try:
-        envelope = json.loads(metadata or "")
-    except ValueError:
-        return None
-    model = envelope.get("model") if isinstance(envelope, dict) else None
-    name = model.get("name") if isinstance(model, dict) else None
-    return name if isinstance(name, str) and name else None
-
-
 class OpenAIImageResult:
     def __init__(self, data: dict[str, Any], job_id: UUID | None, orchestrator_url: str | None) -> None:
         items_raw = data.get("data")
@@ -173,7 +162,10 @@ class EngineOpenAIImages:
         self._max_attempts = max_attempts
 
     def _model(self) -> str | None:
-        names = (_model_name(runner.metadata) for runner in self._engine.discovery.candidates(self.app))
+        names = (
+            read_envelope(runner.metadata).model_name
+            for runner in self._engine.discovery.candidates(self.app)
+        )
         return next((name for name in names if name), None)
 
     def ready(self) -> tuple[bool, str | None]:

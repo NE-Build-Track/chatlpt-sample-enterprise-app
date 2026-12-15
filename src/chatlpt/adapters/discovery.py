@@ -4,7 +4,7 @@ The engine builds its default ``DiscoverySource`` from ``LPB_DISCOVERY_URL``: li
 ``livepeer-discovery``, which collects the listed orchestrators' runners (builder-core D63; the signer
 only signs). This wraps that source: only our apps on approved orchestrators reach the engine (D8), and
 each runner's ``metadata`` is read as the model's own statement of its context window (D14), kept for
-``ContextService``. The BlueClaw chat runner publishes ``{"model_id": ..., "max_context": ...}`` there.
+``ContextService`` (``adapters/envelope.py`` reads the formats in use).
 
 A runner is approved by the host of its ``url``, the host the engine calls. Since D63 the engine sets
 ``orchestrator_url`` only when the entry's ``address`` has the same origin as that URL, and otherwise
@@ -14,13 +14,13 @@ A runner priced per token is dropped (D33), by its advertised price: a chat runn
 ``tokens`` while it bills seconds.
 """
 
-import json
 import logging
 from urllib.parse import urlparse
 
 from livepeer_builder import Runner
 from livepeer_builder.protocols import DiscoverySource
 
+from chatlpt.adapters.envelope import read_envelope
 from chatlpt.contracts import ModelInfo
 from chatlpt.protocols import Clock
 
@@ -72,21 +72,12 @@ class FilteredDiscovery:
         return host is not None and host.lower() in self._hosts
 
     def _parse(self, app: str, metadata: str | None) -> ModelInfo | None:
-        if not metadata:
+        envelope = read_envelope(metadata)
+        if envelope.context_tokens is None:
             return None
-        try:
-            parsed = json.loads(metadata)
-        except ValueError:
-            return None
-        if not isinstance(parsed, dict):
-            return None
-        max_context = parsed.get("max_context")
-        if not isinstance(max_context, int) or max_context <= 0:
-            return None
-        model_id = parsed.get("model_id")
         return ModelInfo(
             app=app,
-            model_id=str(model_id) if model_id else "unknown",
-            max_model_len=max_context,
+            model_id=envelope.model_name or "unknown",
+            max_model_len=envelope.context_tokens,
             observed_at=self._clock.now(),
         )
