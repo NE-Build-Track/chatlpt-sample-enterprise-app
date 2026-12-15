@@ -8,7 +8,7 @@ Approval is by host. A runner priced per token is never used, on any host (D33).
 | `https://us-central-metrics.speedybird.xyz:28935` | yes (2026-10-14, 2026-10-19; before the SDK enforced TLS) | self-signed: left out by discovery |
 | `https://orch-eu-central.open-pool.com:443` | discovered, not routed to | self-signed: left out by discovery |
 | `https://hky.eliteencoder.net:8936` | **yes: carries chat since the SDK pin `76a1a1c` enforced TLS (22 October)** | trusted |
-| `https://ai1.eliteencoder.net:8936` | no chat app; **77 runners, 73 of them fal apps, including `comfystream/fal-flux-schnell` at a fixed ~$0.003 per image** (added 2026-10-19 for model-driven images) | trusted |
+| `https://ai1.eliteencoder.net:8936` | **yes, since 2026-12-15: `chat` (Qwen2.5-7B, 16384 tokens of context) at a fixed $0.00012 per reply.** Added 2026-10-19 for model-driven images | trusted |
 
 livepeer/node's `livepeer-discovery` collects them (`Nodes` in `deploy/config/discovery.toml`,
 builder-core D63) and the app's discovery wrapper refuses any runner whose URL's host is not on
@@ -38,3 +38,9 @@ It also refused `size: 1024x768` (the console's funded journey, 14:27 UTC), a si
 `512x512` for every preset of the image tool; the picture is square whatever shape the model asked
 for, and retail is charged for what was drawn. What else the runner accepts is not known: each try,
 refused or not, costs $0.02.
+
+**2026-12-15**, `ai1` began to offer a text model: app `chat`, `qwen2.5-7b-instruct`, the server its voice
+agent also uses. `CHATLPT_CHAT_APP=chat` selects it. Before any payment, the preview clearinghouse's list
+carried it, ChatLPT's filter kept it, and `ai1` quoted the preview's wallet instead of refusing it, as
+`ai.nullworks.xyz` had. ChatLPT started with it: chat and images available, the thinking menu hidden (D35).
+`hky` now offers only `blueclaw/chat/qwen4-35b-a3b`, priced per token (D33).

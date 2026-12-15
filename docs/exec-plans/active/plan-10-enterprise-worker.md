@@ -75,6 +75,13 @@ instead of Qwen4. This replaces the separate setup in `.local/plan-10/qwen25-run
 no payment: ChatLPT used the image tool in 22 of 24 requests for a picture and left it alone in 23 of 24 others.
 The voice agent's model client got its first word in 25 ms with four chats running, against 17 ms idle.
 
+2026-12-15 — **The chat model is live on `ai1`**, deployed from `eliteprox/comfystream` `4ee87dec` with its
+[record of changes](https://github.com/eliteprox/comfystream/blob/feat/voice-llm-chat-app/docs/handoffs/voice-llm-chat-app.md):
+app `chat`, a fixed $0.00012 per reply, at most four at once. The voice agent uses the same server in place of
+Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT both passed
+([orchestrators](../../references/orchestrators.md)). Open: one paid reply for each tenant, which needs its own
+go-ahead, and the retail price. ChatLPT still charges this model at Qwen3.8-27B's list price per million tokens.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
