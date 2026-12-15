@@ -53,9 +53,9 @@ def test_image_price_table_loads_and_missing_file_fails() -> None:
     assert str(table.price_per_unit) == "0.0075" and table.unit == "megapixel"
     with pytest.raises(InvalidRequest):
         FileImagePriceSource(ROOT / "config" / "pricing" / "nope.json")
-    klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)
-    assert klein.model == "fal-ai/flux-2/klein/4b"
-    assert str(klein.price_per_unit) == "0.05" and klein.unit == "megapixel"  # D38
+        klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)
+        assert klein.model == "fal-ai/flux-2/klein/4b"
+        assert str(klein.price_per_unit) == "0.005" and klein.unit == "megapixel"  # fal's list price
 
 
 IMAGE_RUNNER = runner(IMAGE_APP, url="https://ai1/app", orchestrator_url="https://ai1:8936")

@@ -1,11 +1,11 @@
-"""The retail book: tokens times list price and a minimum per reply, exact Decimal, thinking and cache aware."""
+"""The retail book: tokens times list price, exact Decimal, thinking and cache aware."""
 
 from decimal import Decimal
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from chatlpt.contracts import LeastCharge, TokenUsage
+from chatlpt.contracts import TokenUsage
 from chatlpt.services.billing import BillingService
 from chatlpt.testing import StaticImagePrices, StaticPrices, StaticVoicePrices
 
@@ -39,22 +39,13 @@ def test_thinking_rate_applies_when_listed_and_reasoning_ran() -> None:
     assert billing.retail(usage, thinking=False).amount == Decimal("3.00")
 
 
-def test_a_short_reply_costs_the_minimum() -> None:
-    """D38: the 54-in, 8-out reply of 15 December cost $0.00012 and was sold for $0.000051."""
+def test_a_short_reply_costs_what_its_tokens_cost() -> None:
+    """The 54-in, 8-out reply of 15 December cost its tokens: (54 × $0.50 + 8 × $3.00) / 1M."""
     billing = BillingService(StaticPrices())
     usage = TokenUsage(prompt_tokens=54, completion_tokens=8)
-    assert billing.retail(usage, thinking=False).amount == Decimal("0.0003")
+    assert billing.retail(usage, thinking=False).amount == Decimal("0.000051")
     longer = TokenUsage(prompt_tokens=289, completion_tokens=87)
     assert billing.retail(longer, thinking=False).amount == Decimal("0.0004055")
-
-
-def test_each_price_table_names_the_least_a_customer_pays() -> None:
-    """What the discovery filter holds a runner's price against (D38), in the unit the network bills."""
-    assert StaticPrices().table().least_charge == LeastCharge(amount=Decimal("0.0003"), unit="fixed")
-    assert StaticImagePrices().table().least_charge == LeastCharge(amount=Decimal("0.003"), unit="fixed")
-    assert StaticVoicePrices("0.06").table().least_charge == LeastCharge(
-        amount=Decimal("0.001"), unit="seconds"
-    )
 
 
 @given(
@@ -62,11 +53,10 @@ def test_each_price_table_names_the_least_a_customer_pays() -> None:
     completion=st.integers(min_value=0, max_value=10**7),
     cached=st.integers(min_value=0, max_value=10**7),
 )
-def test_retail_is_exact_and_never_below_the_minimum(prompt: int, completion: int, cached: int) -> None:
+def test_retail_is_exact_tokens_times_price(prompt: int, completion: int, cached: int) -> None:
     billing = BillingService(StaticPrices())
     usage = TokenUsage(prompt_tokens=prompt, completion_tokens=completion, cached_prompt_tokens=cached)
     cost = billing.retail(usage, thinking=False)
-    assert cost.amount >= Decimal("0.0003")
     assert cost.amount == cost.amount.quantize(
         Decimal("0.0000000001")
     )  # no binary noise: exact tenths of a micro-dollar

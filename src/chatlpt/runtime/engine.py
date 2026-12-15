@@ -1,13 +1,11 @@
-"""Build the embedded BuilderEngine from its settings, its discovery filtered for ChatLPT (D8, D14, D38)."""
+"""Build the embedded BuilderEngine from its settings, its discovery filtered for ChatLPT (D8, D14)."""
 
 import dataclasses
 import logging
-from collections.abc import Mapping
 
 from livepeer_builder import BuilderEngine, EngineParts, EngineSettings
 
 from chatlpt.adapters.discovery import FilteredDiscovery
-from chatlpt.contracts import LeastCharge
 from chatlpt.protocols import Clock
 
 _LOG = logging.getLogger(__name__)
@@ -27,7 +25,7 @@ def engine_settings_from_env() -> EngineSettings | None:
 async def build_engine(
     settings: EngineSettings | None,
     *,
-    apps: Mapping[str, LeastCharge],
+    apps: frozenset[str],
     approved_hosts: frozenset[str],
     clock: Clock,
 ) -> tuple[BuilderEngine, FilteredDiscovery] | None:

@@ -82,9 +82,8 @@ tests/unit  tests/store  tests/structure  tests/http
   The UI parses API responses with zod.
 - **Money is `Decimal`**, with a currency. Never float. A cost that has not arrived is `pending`.
 - **Two books, never mixed.** Wholesale (engine network cost) and retail (our prices) are separate
-  columns with separate sources. Neither is derived from the other.
-- **Never sell below cost.** A runner is used only when its price is safely below the least a customer pays
-  (D38). A new paid app needs a price table with a `least_charge`.
+  columns with separate sources. Neither is derived from the other. Keeping retail above wholesale
+  is the operator's job, not the app's.
 - **The browser never sees an engine, payment or admin credential.** It holds a session cookie.
 - **Reserved features fail loudly** with HTTP 501, never silently.
 - **Schema change ⇒ migration + `chatlpt gen-docs`.** `tests/store/test_durability.py` catches drift.

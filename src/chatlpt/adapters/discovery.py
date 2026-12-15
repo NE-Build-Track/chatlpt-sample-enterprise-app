@@ -1,4 +1,4 @@
-"""ChatLPT's discovery filter, a decorator over the engine's configured source (D8, D14, D33, D38).
+"""ChatLPT's discovery filter, a decorator over the engine's configured source (D8, D14, D33).
 
 The engine builds its default ``DiscoverySource`` from ``LPB_DISCOVERY_URL``: livepeer/node's
 ``livepeer-discovery``, which collects the listed orchestrators' runners (builder-core D63; the signer
@@ -10,54 +10,31 @@ A runner is approved by the host of its ``url``, the host the engine calls. Sinc
 ``orchestrator_url`` only when the entry's ``address`` has the same origin as that URL, and otherwise
 leaves it None and pays the URL's host, so the URL's host is also the one paid.
 
-A runner is bought only below what a customer pays (D38), judged by its advertised price: a chat runner's
-``metadata`` may say ``tokens`` while it bills seconds. A price in a unit we do not sell in, such as tokens
-(D33), cannot be compared, so it is dropped too.
+A runner priced per token is dropped (D33), by its advertised price: a chat runner's ``metadata`` may say
+``tokens`` while it bills seconds.
 """
 
 import logging
-from collections.abc import Mapping
-from decimal import Decimal
 from urllib.parse import urlparse
 
 from livepeer_builder import Runner
 from livepeer_builder.protocols import DiscoverySource
 
 from chatlpt.adapters.envelope import RunnerEnvelope, read_envelope
-from chatlpt.contracts import LeastCharge, ModelInfo
+from chatlpt.contracts import ModelInfo
 from chatlpt.protocols import Clock
 
 _LOG = logging.getLogger(__name__)
 
 
-# One sale may take two paid requests: the engine's paid failover (LPB_MAX_PAID_ATTEMPTS, 2), or a picture
-# the runner refuses once (T13). The other 5% is for ETH's price moving between the quote and the bill, and
-# the 1.2% the engine lets the signer pay above the quote.
-COVER = Decimal("2.1")
-
-
-def _covered(runner: Runner, least: LeastCharge) -> bool:
-    """What a customer pays at least is more than this runner can cost. A runner with no price, or a price
-    of 0, costs nothing: the engine never signs a payment for it."""
-    info = runner.price_info
-    if info is None or info.unit is None:
-        return True
-    if info.unit.strip().lower() != least.unit:
-        return False
-    if not info.price:
-        return True
-    return info.price_usd is not None and 0 < info.price_usd * COVER < least.amount
-
-
-def _priced(runner: Runner) -> str:
-    info = runner.price_info
-    usd = "no USD price" if info is None or info.price_usd is None else f"${info.price_usd}"
-    return f"{runner.app} at {runner.url}: {usd} per {None if info is None else info.unit}"
+def _per_token(runner: Runner) -> bool:
+    unit = runner.price_info.unit if runner.price_info is not None else None
+    return unit is not None and "token" in unit.lower()
 
 
 class FilteredDiscovery:
     def __init__(
-        self, inner: DiscoverySource, *, apps: Mapping[str, LeastCharge], hosts: frozenset[str], clock: Clock
+        self, inner: DiscoverySource, *, apps: frozenset[str], hosts: frozenset[str], clock: Clock
     ) -> None:
         self._inner = inner
         self._apps = apps
@@ -65,15 +42,12 @@ class FilteredDiscovery:
         self._clock = clock
         self._models: dict[str, ModelInfo] = {}
         self._without_thinking: frozenset[str] = frozenset()
-        self._refused: list[str] = []
 
     async def fetch(self) -> tuple[Runner, ...]:
         """The inner source's runners for our apps on approved hosts. Its errors propagate: the engine
         keeps its last good snapshot and reports the error in health."""
         ours = [runner for runner in await self._inner.fetch() if runner.app in self._apps]
-        approved = [runner for runner in ours if self._host_ok(runner.url)]
-        kept = [runner for runner in approved if _covered(runner, self._apps[runner.app])]
-        self._report_refused([_priced(runner) for runner in approved if runner not in kept])
+        kept = [runner for runner in ours if self._host_ok(runner.url) and not _per_token(runner)]
         envelopes = [(runner.app, read_envelope(runner.metadata)) for runner in kept]
         advertised: dict[str, list[ModelInfo]] = {}
         for app, envelope in envelopes:
@@ -95,15 +69,6 @@ class FilteredDiscovery:
 
     def thinks(self, app: str) -> bool:
         return app not in self._without_thinking
-
-    def _report_refused(self, refused: list[str]) -> None:
-        """An app may have no runner left because of our price, so say so; once, as discovery polls."""
-        if refused and refused != self._refused:
-            _LOG.warning(
-                "runners not used: their price is not safely below ours",
-                extra={"event": "discovery.price_not_covered", "refused": refused},
-            )
-        self._refused = refused
 
     def _host_ok(self, url: str) -> bool:
         if not self._hosts:

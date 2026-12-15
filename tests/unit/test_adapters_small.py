@@ -30,7 +30,6 @@ def test_argon2_round_trip_and_rejections() -> None:
 def test_price_file_loads_the_committed_table() -> None:
     table = FilePriceSource(ROOT / "config" / "pricing" / "qwen3.8-27b.json").table()
     assert table.input_per_m == Decimal("0.5") and table.output_per_m == Decimal("3")
-    assert table.minimum_per_reply == Decimal("0.0003")  # ours, not the vendor's (D38)
     assert table.cached_input_per_m == Decimal("0.1") and table.region.startswith("Singapore")
     with pytest.raises(InvalidRequest):
         FilePriceSource(ROOT / "config" / "pricing" / "missing.json")
