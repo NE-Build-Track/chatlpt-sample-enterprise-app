@@ -21,8 +21,10 @@ retail price and paid from their own allocation (D39).
 3. Mount the engine's MCP server and add the two tools. Done.
 4. The Connect page. Done.
 5. A free local run: Keycloak, the website and Claude Code's own sign-in. Done.
-6. One paid question from Claude Code (needs the owner's OK: about $0.00012 on the network).
-7. ChatGPT as a connector, which needs a public https address (needs the owner's OK).
+6. One paid question from Claude Code (needs the owner's OK: at most two requests of $0.00012 on the network,
+   with the picture tool off).
+7. ChatGPT as a connector (needs the owner's OK). ChatGPT's servers must reach both ChatLPT and the issuer
+   over public https, and the issuer needs a client for ChatGPT.
 
 ## Acceptance
 
@@ -44,7 +46,8 @@ with the MCP SDK's client; only the issuer and the chat model are stand-ins.
 (`claude mcp login`) and connected. Before the account was connected, `chatlpt_conversations` answered with
 the Connect page's address; after it, `whoami` gave the website user's id and `run_job` was refused
 (`permission jobs.run required`). Not run: the compose overlay as a whole (its files were used one by one),
-and `chatlpt_ask` against the network.
+`chatlpt_ask` against the network, and a real Google or GitHub sign-in since `adapters/oauth.py` moved to
+`httpx2` (their tests pass).
 
 ## Decision log
 
@@ -55,10 +58,12 @@ and `chatlpt_ask` against the network.
 - **An account that is not connected is let in with no permission.** The approved plan said 401. Claude Code
   answers both a 401 and a 403 with "Needs authentication" and keeps our message in its debug log, so the
   person signs in again and again. Let in, they get the address of the Connect page from the tool.
+- **A disabled user, and a token without `jobs.run`, are still refused at the gate (403),** so Claude Code shows
+  them "Needs authentication" without the reason. Neither is fixed by the person alone.
 - **`run_job` and `cancel_job` stay listed and are refused.** The engine's server has them and its instructions
   name `run_job`. Taking them off the list is possible and is the owner's call.
 - **A token without `jobs.run` is refused whole,** though our tools do not need the engine's permission:
   otherwise a sign-in that was asked for reading only could spend through `chatlpt_ask`.
 - **`mount_mcp` and `actor_of` are used although builder-core's public modules do not export them.** Its
   `docs/contracts/mcp.md` tells an embedder to import them from where they are; the structure test allows
-  exactly those two names.
+  exactly those two names. Exporting them there first, as that test's rule asks, is a follow-up for builder-core.

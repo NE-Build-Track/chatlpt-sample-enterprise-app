@@ -243,8 +243,11 @@ async def test_the_engine_sees_the_website_user_and_lets_them_only_read(served: 
         me = structured(await mcp.call_tool("whoami", {}))
         assert me["actor_id"] == str(ann.id) and me["tenant_id"] == TENANT
         assert set(me["permissions"]) == {"discover", "jobs.read", "costs.read"}
-        refused = refusal(await mcp.call_tool("run_job", {"app": "a", "payload": {}}))
-        assert "access_denied" in refused
+        for tool, arguments in (
+            ("run_job", {"app": "a", "payload": {}}),
+            ("cancel_job", {"job_id": str(UUID(int=1))}),
+        ):
+            assert "permission jobs.run required" in refusal(await mcp.call_tool(tool, arguments))
 
 
 async def test_ask_is_a_normal_reply_of_that_user(

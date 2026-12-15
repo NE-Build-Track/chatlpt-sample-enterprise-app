@@ -54,7 +54,9 @@ the login page with a reason (`?error=cancelled`, `expired`, `mismatch`, `provid
 ## Use from MCP apps
 
 ChatLPT serves MCP at `/mcp` for Claude Code, ChatGPT and other MCP apps (D39). It needs an OpenID Connect
-issuer, such as the company's Keycloak, Entra ID or Okta, that can send RFC 9068 access tokens (`at+jwt`).
+issuer that sends RFC 9068 access tokens (`at+jwt`) and gives a person **the same `sub` in every client**: the
+account is connected with ChatLPT's client and used with the MCP app's. Keycloak does both, and is the only one
+tried. Microsoft Entra ID does not: its `sub` differs for each application.
 
 | Setting | Value |
 | --- | --- |
