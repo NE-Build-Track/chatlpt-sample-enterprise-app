@@ -14,7 +14,8 @@ Event = dict[str, Any]
 
 
 class FakeVoiceLink:
-    """The runner's side of one call. ``emit`` queues a runner event; ``hang_up`` ends it the engine's way.
+    """The runner's side of one call. ``emit`` queues a runner event (or a raw frame); ``hang_up`` ends it
+    the engine's way.
 
     ``answer`` maps a sent event's type to the runner events it answers with (``conversation.item.retrieve``
     answered with ``conversation.item.retrieved``, say). ``on_send`` runs for every event sent.
@@ -33,8 +34,8 @@ class FakeVoiceLink:
     def ending(self) -> VoiceEnding | None:
         return self._engine_ending
 
-    def emit(self, event: Event) -> None:
-        self._inbox.put_nowait(json.dumps(event))
+    def emit(self, event: Event | str) -> None:
+        self._inbox.put_nowait(event if isinstance(event, str) else json.dumps(event))
 
     def hang_up(self, ending: EngineEnding) -> None:
         self._engine_ending = ending

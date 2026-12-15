@@ -12,6 +12,7 @@ import pytest
 
 from chatlpt.contracts import Conversation, Message, User, VoiceCall
 from chatlpt.errors import AccessDenied, Conflict, NotFound, ReplyFailed, VoiceRefused
+from chatlpt.services import voice_relay
 from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
 from chatlpt.services.voice import CLOSE_NOT_WAITING, CLOSE_REFUSED, VoicePolicy, VoiceService
@@ -100,9 +101,11 @@ async def until(check: Callable[[], object], steps: int = 500) -> None:
 Script = Callable[[FakeVoiceLink, FakeClientSocket], Awaitable[None]]
 
 
-async def run_call(env: Env, script: Script) -> tuple[VoiceCall, FakeVoiceLink, FakeClientSocket]:
+async def run_call(
+    env: Env, script: Script, client: FakeClientSocket | None = None
+) -> tuple[VoiceCall, FakeVoiceLink, FakeClientSocket]:
     started = await env.voice.start(env.user, env.conversation.id)
-    client = FakeClientSocket()
+    client = client or FakeClientSocket()
     task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
     await until(lambda: client.of_type("chatlpt.live"))
     link = env.backend.links[-1]
@@ -292,6 +295,154 @@ async def test_the_voice_setup_carries_the_tool_the_voice_and_the_conversation_s
     assert call.ending == "disconnected"
 
 
+async def test_an_answer_transcribed_before_the_interruption_is_cut_to_what_was_heard(env: Env) -> None:
+    heard = {"a1": "The capital of", "a2": "", "a3": ""}  # a2: the runner gives no text; a3: never said
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.answer["conversation.item.retrieve"] = lambda event: [
+            {
+                "type": "conversation.item.retrieved",
+                "item": {
+                    "id": event["item_id"],
+                    "role": "assistant",
+                    "content": [{"type": "audio", "transcript": heard[event["item_id"]]}],
+                },
+            }
+        ]
+        link.emit(
+            {
+                "type": "response.audio_transcript.done",
+                "item_id": "a1",
+                "transcript": "The capital of France.",
+            }
+        )
+        link.emit(
+            {"type": "response.audio_transcript.done", "item_id": "a2", "transcript": "Paris is lovely."}
+        )
+        await until(lambda: len(client.of_type("chatlpt.message")) == 2)
+        for item in ("a3", "a1", "a2"):  # a3's empty answer is read before the two updates are awaited
+            link.emit({"type": "conversation.item.truncated", "item_id": item, "audio_end_ms": 640})
+        await until(lambda: len(client.of_type("chatlpt.message")) == 4)
+        client.say({"type": "chatlpt.hangup"})
+
+    await run_call(env, script)
+    kept = {m.content: m.finish_reason for m in voice_messages(env)}
+    assert kept == {"The capital of": "interrupted", "Paris is lovely.": "interrupted"}
+
+
+async def test_a_picture_still_drawing_at_hangup_is_finished_and_kept_without_the_runner(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawing, release = asyncio.Event(), asyncio.Event()
+    generate = env.images.generate
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        drawing.set()
+        await release.wait()
+        return await generate(*args, **kwargs)
+
+    monkeypatch.setattr(env.images, "generate", slow)
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox in snow"}),
+    }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": [draw]}})
+        await until(drawing.is_set)
+        client.say({"type": "chatlpt.hangup"})
+        await until(lambda: client.of_type("chatlpt.ended"))
+        release.set()  # the call has ended; the picture finishes inside the settle window
+
+    call, link, _ = await run_call(env, script)
+    assert call.ending == "hangup"
+    assert "conversation.item.create" not in link.sent_types()  # the runner's session is gone
+    [drawn] = voice_messages(env)
+    assert drawn.kind == "tool_call" and drawn.state == "complete"
+    assert [r.kind for r in env.store.records.values()].count("image") == 1  # paid for, so kept
+
+
+async def test_a_picture_that_outlasts_the_settle_window_is_given_up(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voice_relay, "TOOL_SETTLE_S", 0.01)
+
+    async def never(*_: Any, **__: Any) -> Any:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(env.images, "generate", never)
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox"}),
+    }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": [draw]}})
+        await until(lambda: client.of_type("chatlpt.message"))
+        client.say({"type": "chatlpt.hangup"})
+
+    call, _, _ = await run_call(env, script)
+    assert call.ending == "hangup"
+    assert "image" not in [r.kind for r in env.store.records.values()]
+    assert (await env.voice.start(env.user, env.conversation.id)).call.state == "starting"
+
+
+async def test_odd_tool_calls_get_a_plain_error_and_draw_nothing(env: Env) -> None:
+    output: list[object] = [
+        "not an item",
+        {"type": "message"},
+        {"type": "function_call", "name": "generate_image", "arguments": "{}"},  # no call id
+        {"type": "function_call", "call_id": "fc_1", "name": "play_music", "arguments": "{}"},
+        {"type": "function_call", "call_id": "fc_2", "name": "generate_image", "arguments": "{not json"},
+    ]
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": output}})
+        await until(lambda: link.sent_types().count("response.create") == 2)
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, _ = await run_call(env, script)
+    answers = {
+        e["item"]["call_id"]: json.loads(e["item"]["output"])
+        for e in link.sent
+        if e["type"] == "conversation.item.create"
+    }
+    assert answers == {
+        "fc_1": {"error": "There is no tool named play_music."},
+        "fc_2": {"error": "generate_image needs a prompt."},
+    }
+    assert env.images.calls == []
+
+
+async def test_a_call_draws_at_most_three_pictures(env: Env) -> None:
+    def draw(n: int) -> dict[str, object]:
+        return {
+            "type": "function_call",
+            "call_id": f"fc_{n}",
+            "name": "generate_image",
+            "arguments": json.dumps({"prompt": f"picture {n}"}),
+        }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        def answered(count: int) -> Callable[[], bool]:
+            return lambda: link.sent_types().count("response.create") == count
+
+        for n in range(1, 5):  # one at a time: each answer comes back before the next call
+            link.emit({"type": "response.done", "response": {"output": [draw(n)]}})
+            await until(answered(n))
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, _ = await run_call(env, script)
+    assert len(env.images.calls) == 3
+    last = [e for e in link.sent if e["type"] == "conversation.item.create"][-1]
+    assert last["item"]["call_id"] == "fc_4"
+    assert json.loads(last["item"]["output"])["error"].startswith("That is enough pictures")
+
+
 # endings
 async def test_the_engines_own_ending_is_the_calls(env: Env) -> None:
     async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
@@ -300,6 +451,52 @@ async def test_the_engines_own_ending_is_the_calls(env: Env) -> None:
     call, _, client = await run_call(env, script)
     assert call.ending == "funding_stopped"
     assert client.closed is not None and client.closed[1] == "funding_stopped"
+
+
+@pytest.mark.parametrize(("side", "ending"), [("client", "disconnected"), ("runner", "interrupted")])
+async def test_a_relay_side_that_fails_ends_the_call_and_names_which(
+    env: Env, side: str, ending: str
+) -> None:
+    async def broken() -> str | None:
+        raise RuntimeError("the socket broke")
+
+    client = FakeClientSocket()
+    if side == "client":
+        client.receive = broken  # type: ignore[method-assign]
+    else:
+        env.backend.on_open = lambda link: setattr(link, "receive", broken)
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        return None
+
+    call, link, client = await run_call(env, script, client)
+    assert call.ending == ending
+    assert link.closes >= 1  # funding stopped
+    assert client.of_type("chatlpt.ended")
+
+
+async def test_hanging_up_while_the_session_opens_ends_the_call_once_it_is_open(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opening, release = asyncio.Event(), asyncio.Event()
+    open_link = env.backend.open
+
+    async def slow_open(*args: Any, **kwargs: Any) -> FakeVoiceLink:
+        opening.set()
+        await release.wait()
+        return await open_link(*args, **kwargs)
+
+    monkeypatch.setattr(env.backend, "open", slow_open)
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(opening.is_set)
+    hangup = asyncio.create_task(env.voice.end(env.user, started.call.id))
+    await asyncio.sleep(0.01)  # the hang-up is asked for while the session is still opening
+    release.set()
+    await asyncio.wait_for(task, 5)
+    assert (await hangup).ending == "hangup"
+    assert env.backend.links[0].closes >= 1  # the session that did open is closed
 
 
 async def test_the_wall_clock_cap_ends_a_silent_call() -> None:
@@ -468,6 +665,28 @@ async def test_an_oversized_frame_is_refused_and_the_call_goes_on(env: Env) -> N
     _, link, client = await run_call(env, script)
     assert link.sent == [{"type": "input_audio_buffer.commit"}]
     assert client.of_type("chatlpt.error")
+
+
+async def test_frames_that_are_not_json_objects_are_skipped_on_both_sides(env: Env) -> None:
+    transcribed = "conversation.item.input_audio_transcription.completed"
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        client.say("not json")
+        client.say("[1, 2]")
+        link.emit("not json")
+        link.emit("[1, 2]")
+        link.emit({"type": transcribed, "transcript": "no item id"})
+        link.emit({"type": transcribed, "item_id": "u0", "transcript": 7})
+        link.emit({"type": transcribed, "item_id": "u1", "transcript": "Hello there"})
+        await until(lambda: client.of_type("chatlpt.message"))
+        client.say({"type": "input_audio_buffer.commit"})
+        await until(lambda: link.sent)
+        client.say({"type": "chatlpt.hangup"})
+
+    call, link, _ = await run_call(env, script)
+    assert call.ending == "hangup"
+    assert link.sent == [{"type": "input_audio_buffer.commit"}]
+    assert [m.content for m in voice_messages(env)] == ["Hello there"]
 
 
 def test_the_seeded_conversation_is_bounded_and_keeps_the_newest_turns() -> None:
