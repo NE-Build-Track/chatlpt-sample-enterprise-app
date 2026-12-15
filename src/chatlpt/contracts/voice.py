@@ -79,7 +79,8 @@ class VoicePriceTable(Contract):
 
     @property
     def least_charge(self) -> LeastCharge:
-        return LeastCharge(amount=self.per_minute / 60, unit="seconds")
+        second = self.per_minute / 60
+        return LeastCharge(base=second, per_second=second)  # the shortest call sold is one second
 
 
 class VoiceAvailability(Contract):

@@ -1,5 +1,5 @@
-"""The retail book: tokens times list price (D4), and never less than our minimum per reply (D38). Exact
-Decimal arithmetic; never derived from wholesale."""
+"""The retail book: tokens times list price (D4), and never less than our minimum for the reply and the time
+it took (D38, D40). Exact Decimal arithmetic; never derived from wholesale."""
 
 from decimal import Decimal
 
@@ -13,8 +13,9 @@ class BillingService:
     def __init__(self, prices: PriceSource) -> None:
         self._prices = prices
 
-    def retail(self, usage: TokenUsage, *, thinking: bool) -> Money:
-        """Prompt tokens split into cached and uncached; output at the thinking rate when reasoning ran."""
+    def retail(self, usage: TokenUsage, *, thinking: bool, seconds: int) -> Money:
+        """Prompt tokens split into cached and uncached; output at the thinking rate when reasoning ran.
+        ``seconds`` is how long the reply took, in whole seconds begun."""
         table = self._prices.table()
         cached = min(usage.cached_prompt_tokens, usage.prompt_tokens)
         uncached = usage.prompt_tokens - cached
@@ -29,4 +30,5 @@ class BillingService:
             + Decimal(cached) * cached_rate
             + Decimal(usage.completion_tokens) * output_rate
         ) / MILLION
-        return Money(amount=max(amount, table.minimum_per_reply), currency=table.currency)
+        minimum = table.minimum_per_reply + table.minimum_per_second * seconds
+        return Money(amount=max(amount, minimum), currency=table.currency)

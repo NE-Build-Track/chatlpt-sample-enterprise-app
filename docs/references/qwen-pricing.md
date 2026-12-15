@@ -26,5 +26,8 @@ not the Livepeer runner's.** The runner's own `max_model_len` governs the contex
 
 `retail = (uncached_prompt × 0.50 + cached_prompt × 0.10 + completion × 3.00) / 1,000,000`, where
 `cached_prompt` is `usage.prompt_tokens_details.cached_tokens` when the runner reports it, otherwise 0.
-A reply costs at least `minimum_per_reply`, **$0.0003** (D38). That figure is ChatLPT's own, not Alibaba's: two
-and a half times what `chat` costs on the network ($0.00012 on 2026-12-15). Retail is never computed from wholesale, and wholesale is never computed from retail.
+A reply costs at least `minimum_per_reply` + `minimum_per_second` × the whole seconds it took:
+**$0.0003 + $0.00005 a second** (D38, D40). The seconds run from the request to the last chunk of text, and the time
+a picture takes is not counted. Both figures are ChatLPT's own, not Alibaba's. At these prices a reply costs its
+tokens when it writes more than about 17 tokens a second, plus 100 for the base. Retail is never computed from
+wholesale, and wholesale is never computed from retail.

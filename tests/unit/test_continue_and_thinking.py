@@ -133,7 +133,7 @@ async def test_continue_sends_the_partial_answer_as_the_final_turn(
     assert segment is not None and segment.continues_message_id == first.id
     assert segment.content == " and the second half." and segment.finish_reason == "stop"
     assert segment.retail == application.billing.retail(
-        TokenUsage(prompt_tokens=60, completion_tokens=7), thinking=False
+        TokenUsage(prompt_tokens=60, completion_tokens=7), thinking=False, seconds=0
     )
     _, turns, params, _ = backend.calls[1]
     assert params.continue_final_message is True and params.include_reasoning is False

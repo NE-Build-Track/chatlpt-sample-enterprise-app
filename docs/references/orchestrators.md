@@ -6,7 +6,7 @@ Approval is by host. A runner priced per token is never used, on any host (D33).
 | --- | --- | --- |
 | `https://orch-us-central.xodeapp.xyz:18935` | yes (2026-10-14; before the SDK enforced TLS) | self-signed: left out by discovery |
 | `https://us-central-metrics.speedybird.xyz:28935` | yes (2026-10-14, 2026-10-19; before the SDK enforced TLS) | self-signed: left out by discovery |
-| `https://orch-eu-central.open-pool.com:443` | discovered, not routed to | self-signed: left out by discovery |
+| `https://orch-eu-central.open-pool.com:443` | **yes, since 2026-12-15: `blueclaw/chat/qwen3.8-27b` (262144 tokens of context) at $0.0000138889 per second** (D40) | trusted on 2026-12-15 (self-signed before) |
 | `https://hky.eliteencoder.net:8936` | **yes: carries chat since the SDK pin `76a1a1c` enforced TLS (22 October)** | trusted |
 | `https://ai1.eliteencoder.net:8936` | **yes, since 2026-12-15: `chat` (Qwen2.5-7B, 16384 tokens of context) at a fixed $0.00012 per reply.** Added 2026-10-19 for model-driven images | trusted |
 
@@ -44,5 +44,7 @@ agent also uses. `CHATLPT_CHAT_APP=chat` selects it. Before any payment, the pre
 carried it, ChatLPT's filter kept it, and `ai1` quoted the preview's wallet instead of refusing it, as
 `ai.nullworks.xyz` had. ChatLPT started with it: chat and images available, the thinking menu hidden (D35).
 `hky` now offers only `blueclaw/chat/qwen4-35b-a3b`, priced per token (D33).
-The same day `chat` and `text-to-image` became the app's defaults (D36, D37).
+The same day `chat` and `text-to-image` became the app's defaults (D36, D37). Later that day the owner reported
+that the Qwen2.5-7B server had been stopped by accident, while the clearinghouse's list still offered `chat`; the
+default went back to `blueclaw/chat/qwen3.8-27b`, now on `open-pool` (D40).
 One paid reply for each of two tenants followed ([evidence](evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)).

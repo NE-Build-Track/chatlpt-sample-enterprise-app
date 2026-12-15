@@ -11,8 +11,8 @@ A runner is approved by the host of its ``url``, the host the engine calls. Sinc
 leaves it None and pays the URL's host, so the URL's host is also the one paid.
 
 A runner is bought only below what a customer pays (D38), judged by its advertised price: a chat runner's
-``metadata`` may say ``tokens`` while it bills seconds. A price in a unit we do not sell in, such as tokens
-(D33), cannot be compared, so it is dropped too.
+``metadata`` may say ``tokens`` while it bills seconds. One billed per second is held against what we charge
+for the time (D40). Any other unit, such as tokens (D33), cannot be compared, so it is dropped too.
 """
 
 import logging
@@ -35,6 +35,12 @@ _LOG = logging.getLogger(__name__)
 # the 1.2% the engine lets the signer pay above the quote.
 COVER = Decimal("2.1")
 
+# What a runner billed per second is paid for (D40). The signer's first payment is for 10 seconds, however
+# short the reply. Then the engine pays every 3 seconds or so for the time since the last payment, rounded up
+# to a whole second: at most 4 seconds paid for 3 that passed.
+OPENING_SECONDS = 10
+PAID_PER_SECOND = Decimal("1.34")
+
 
 def _covered(runner: Runner, least: LeastCharge) -> bool:
     """What a customer pays at least is more than this runner can cost. A runner with no price, or a price
@@ -42,11 +48,17 @@ def _covered(runner: Runner, least: LeastCharge) -> bool:
     info = runner.price_info
     if info is None or info.unit is None:
         return True
-    if info.unit.strip().lower() != least.unit:
+    unit = info.unit.strip().lower()
+    if unit not in ("fixed", "seconds"):
         return False
     if not info.price:
         return True
-    return info.price_usd is not None and 0 < info.price_usd * COVER < least.amount
+    if info.price_usd is None or info.price_usd <= 0:
+        return False
+    cost = info.price_usd * COVER
+    if unit == "fixed":
+        return cost < least.base
+    return cost * OPENING_SECONDS < least.base and cost * PAID_PER_SECOND < least.per_second
 
 
 def _priced(runner: Runner) -> str:

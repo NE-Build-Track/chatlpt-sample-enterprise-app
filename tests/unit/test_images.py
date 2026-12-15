@@ -3,6 +3,7 @@
 import json
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -12,7 +13,13 @@ from chatlpt.errors import NotFound, ReplyFailed
 from chatlpt.runtime import Application
 from chatlpt.services.history import GENERATE_IMAGE, turns_from
 from chatlpt.services.images import megapixels_billed
-from chatlpt.testing import MemoryImageFiles, MemoryStore, ScriptedBackend, ScriptedImageBackend
+from chatlpt.testing import (
+    FixedClock,
+    MemoryImageFiles,
+    MemoryStore,
+    ScriptedBackend,
+    ScriptedImageBackend,
+)
 from tests.unit.test_chat import collect
 
 DRAW = ToolCall(
@@ -125,8 +132,12 @@ async def test_the_model_draws_and_captions(
         and totals.replies == 2
         and totals.retail.amount
         == Decimal("0.003")
-        + app.billing.retail(TokenUsage(prompt_tokens=300, completion_tokens=40), thinking=True).amount
-        + app.billing.retail(TokenUsage(prompt_tokens=400, completion_tokens=6), thinking=False).amount
+        + app.billing.retail(
+            TokenUsage(prompt_tokens=300, completion_tokens=40), thinking=True, seconds=0
+        ).amount
+        + app.billing.retail(
+            TokenUsage(prompt_tokens=400, completion_tokens=6), thinking=False, seconds=0
+        ).amount
     )
     # later history shows the picture as one assistant turn with the caption
     history = await store.list_messages(conversation.id)
@@ -135,6 +146,40 @@ async def test_the_model_draws_and_captions(
         turns[-1].role == "assistant"
         and turns[-1].content == "[Generated an image from the prompt: a red fox in snow]\nHere is your fox."
     )
+
+
+async def test_drawing_time_is_not_charged_as_reply_time(
+    app_with_images: Application,
+    store: MemoryStore,
+    backend: ScriptedBackend,
+    image_backend: ScriptedImageBackend,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D40: the picture has its own price, so the 30 seconds it takes add nothing to the reply's."""
+    app = app_with_images
+    generate = image_backend.generate
+
+    async def slow_picture(*args: Any, **kwargs: Any) -> Any:
+        clock.advance(seconds=30)
+        return await generate(*args, **kwargs)
+
+    monkeypatch.setattr(image_backend, "generate", slow_picture)
+    user = await app.auth.signup(NewUser(email="slow@example.com", password="correct horse"))
+    conversation = await app.conversations.create(user)
+    few = ReplyChunk(kind="usage", usage=TokenUsage(prompt_tokens=10, completion_tokens=5))
+    backend.scripts = [
+        [
+            ReplyChunk(kind="tool_call", tool_call=DRAW),
+            few,
+            ReplyChunk(kind="done", finish_reason="tool_calls"),
+        ],
+        [ReplyChunk(kind="content", text="Done."), few, ReplyChunk(kind="done", finish_reason="stop")],
+    ]
+    await collect(app.chat.start_reply(user, conversation.id, NewMessage(content="Draw me a fox")))
+    totals = await store.conversation_totals(conversation.id)
+    assert totals.images == 1
+    assert totals.retail.amount == Decimal("0.003") + 2 * Decimal("0.0003")  # two replies at the minimum
 
 
 async def test_thinking_off_still_thinks_a_little_when_tools_are_offered(

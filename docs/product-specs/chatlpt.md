@@ -35,7 +35,7 @@ coding agents.
 
 - Looks and behaves like ChatGPT: a conversation sidebar, a composer, Markdown replies with code
   blocks, a stop button, and a collapsible **Thinking** block when the model returns reasoning (D15).
-- One model at a time: the network app `chat` (Qwen2.5-7B, D36), served by vLLM on an approved orchestrator
+- One model at a time: the network app `blueclaw/chat/qwen3.8-27b` (D40), served by vLLM on an approved orchestrator
   (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner advertises.
 - Replies stream token by token through the engine (D1).
 - A reply cut off at the output limit offers **Continue generating** (D24); the continuation is a new
@@ -71,7 +71,7 @@ Every assistant message records, and the UI shows:
 | Field | Source | Book |
 | --- | --- | --- |
 | Prompt, completion and reasoning tokens | the runner's `usage` in the final chunk | both |
-| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices, at least the minimum per reply (D4, D38) | retail |
+| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices, at least the minimum for the time the reply took (D4, D40) | retail |
 | **Wholesale** (network) cost in USD | read from the engine for the job whenever shown, `pending` until it arrives (D3, D29) | wholesale |
 
 - The price table lives in the repository with its source URL and the date observed

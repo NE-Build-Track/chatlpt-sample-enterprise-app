@@ -54,7 +54,7 @@ and plans checked in as artifacts.
 ## What it does
 
 - Sign up with email and password; sign in with Google or GitHub when configured.
-- Chat with Qwen2.5-7B (the network app `chat`, D36), served by vLLM on an approved Livepeer
+- Chat with Qwen3.8-27B (the network app `blueclaw/chat/qwen3.8-27b`, D40), served by vLLM on an approved Livepeer
   orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a reply hits
   the output limit. With a model that can think: a collapsible **Thinking** block and a per-conversation
   thinking level (D35).
@@ -63,7 +63,7 @@ and plans checked in as artifacts.
   engine, keeps the file, and the model captions the result. Each image shows its retail price
   (ChatLPT's own, $0.05 per megapixel) and the network cost.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
-  Qwen list prices, with a minimum per reply; **wholesale** cost from the engine once Batteries reports it.
+  Qwen list prices, with a minimum for the time a reply took (D40); **wholesale** cost from the engine once Batteries reports it.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
 - **From other apps:** ask ChatLPT from Claude Code, ChatGPT or another MCP app, signed in with a company
   account, with the same history and prices (D39, [setup](docs/RELIABILITY.md#use-from-mcp-apps)).
@@ -100,7 +100,7 @@ Browser ──session cookie──▶ chatlpt (FastAPI + static React)
                               └─ embedded livepeer-builder (streaming branch, D2)
                                    ├─ store: SQLite  livepeer-builder.db
                                    ├─▶ node remote signer ──webhook──▶ Clearinghouse Batteries
-                                   └─▶ orchestrators running the app `chat` (vLLM)
+                                   └─▶ orchestrators running `blueclaw/chat/qwen3.8-27b` (vLLM)
 ```
 
 A reply: the route authenticates the session, the chat service builds the message list within the

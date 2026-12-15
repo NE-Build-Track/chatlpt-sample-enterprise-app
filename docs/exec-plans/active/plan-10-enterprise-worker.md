@@ -141,3 +141,7 @@ worked on the default apps, for $0.0204 in all
 2026-12-15 — **A customer always pays more than the network asks** (D38, the owner's instruction). A picture is $0.05, a
 text reply at least $0.0003, and a runner priced too close to either is not used. This replaces the last sentence of
 the per-token entry above and the picture price of the one before.
+
+2026-12-15 — **`blueclaw/chat/qwen3.8-27b` is the default again** (D40, the owner's decision), because the server
+behind `chat` had been stopped. Its runner bills the seconds, so a reply now has a minimum for the time it took
+([evidence](../../references/evidence/2026-12-15-qwen38-chat.md)).

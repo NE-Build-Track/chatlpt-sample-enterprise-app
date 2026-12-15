@@ -21,7 +21,7 @@ PRICING = Path(__file__).resolve().parents[2] / "config" / "pricing"
 APP = "blueclaw/chat/qwen3.8-27b"
 META = json.dumps({"blueclaw": 1, "model_id": "Qwen3.8-27B", "max_context": 131072})
 SMALLER = json.dumps({"model_id": "Qwen3.8-27B", "max_context": 40960})
-SOLD = {APP: LeastCharge(amount=Decimal("0.0003"), unit="fixed")}  # what a customer pays at least
+SOLD = {APP: LeastCharge(base=Decimal("0.0003"), per_second=Decimal("0.00005"))}  # what a customer pays
 PRICE = PriceInfo(price=Decimal("88332104813"), price_usd=Decimal("0.00012"), currency="wei", unit="fixed")
 
 
@@ -148,7 +148,7 @@ async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
 
 async def test_a_runner_is_bought_only_below_what_a_customer_pays() -> None:
     """D38: twice the price, for a request that is paid twice (T13), and 5% for the price of ETH."""
-    picture = LeastCharge(amount=Decimal("0.05"), unit="fixed")
+    picture = LeastCharge(base=Decimal("0.05"))
     runners = [priced(f"at-{usd}", usd) for usd in ("0.02", "0.0238", "0.0239", "0.05", "0.06")]
     assert await kept_hosts(*runners, sold=picture) == ["at-0.02", "at-0.0238"]
 
@@ -158,19 +158,33 @@ async def test_the_shipped_prices_cover_what_ai1_asked_on_15_december() -> None:
     picture_least = FileImagePriceSource(PRICING / "flux-2-klein-4b.json").table().least_charge
     voice_least = FileVoicePriceSource(PRICING / "voice-agent.json").table().least_charge
     assert await kept_hosts(priced("chat", "0.00012"), sold=chat_least) == ["chat"]
+    assert await kept_hosts(priced("qwen", "0.0000138889", "seconds"), sold=chat_least) == ["qwen"]
     assert await kept_hosts(priced("picture", "0.02"), sold=picture_least) == ["picture"]
     assert await kept_hosts(priced("voice", "0.000000000278", "seconds"), sold=voice_least) == ["voice"]
 
 
 async def test_a_price_that_cannot_be_compared_is_not_bought() -> None:
     unknown = priced("no-usd.example", None)  # go-livepeer orchestrators advertise wei alone
-    by_second = priced(
-        "by-second.example", "0.0000001", "seconds"
-    )  # how long a reply takes is not known first
     misstated = priced("zero-usd.example", "0")  # $0, and still a price in wei
-    assert await kept_hosts(unknown, misstated, by_second) == []
-    call = LeastCharge(amount=Decimal("0.001"), unit="seconds")  # a voice call is sold by the second
-    assert await kept_hosts(unknown, by_second, sold=call) == ["by-second.example"]
+    assert await kept_hosts(unknown, misstated) == []
+    by_second = [priced("no-usd.example", None, "seconds"), priced("zero-usd.example", "0", "seconds")]
+    assert await kept_hosts(*by_second) == []
+
+
+async def test_a_runner_billed_by_the_second_is_held_against_both_parts_of_the_charge() -> None:
+    """D40. The first payment covers 10 seconds, so it must fit the base twice over; after that at most 4
+    seconds are paid for 3 that passed, so a second must fit what we charge for one."""
+    opening = LeastCharge(base=Decimal("0.0003"), per_second=Decimal(1))  # time is dear: the base decides
+    runners = [priced(f"at-{usd}", usd, "seconds") for usd in ("0.0000142", "0.0000143")]
+    assert await kept_hosts(*runners, sold=opening) == ["at-0.0000142"]
+    running = LeastCharge(base=Decimal(1), per_second=Decimal("0.00005"))  # and here the second does
+    runners = [priced(f"at-{usd}", usd, "seconds") for usd in ("0.0000177", "0.0000178")]
+    assert await kept_hosts(*runners, sold=running) == ["at-0.0000177"]
+
+
+async def test_a_runner_billed_by_the_second_is_not_bought_where_time_is_not_sold() -> None:
+    picture = LeastCharge(base=Decimal("0.05"))  # one price, however long it takes to draw
+    assert await kept_hosts(priced("by-second.example", "0.0000001", "seconds"), sold=picture) == []
 
 
 async def test_a_runner_the_engine_never_pays_is_kept() -> None:
@@ -207,6 +221,20 @@ async def test_the_runner_standards_envelope_names_the_model_and_its_window() ->
     silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
     await silent.fetch()
     assert silent.model_from_discovery(APP) is None
+
+
+async def test_the_standards_earlier_envelope_names_the_model_beside_its_limits() -> None:
+    """``inference_contract`` 1, as the Qwen3.8 runner on open-pool advertised it on 15 December 2026."""
+    envelope = {
+        "inference_contract": 1,
+        "model_name": "qwen3.8-27b",
+        "endpoints": {"chat_completions": {"profile": "openai.chat.v1"}},
+        "limits": {"context_tokens": 262144},
+    }
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    await discovery.fetch()
+    model = discovery.model_from_discovery(APP)
+    assert model is not None and (model.model_id, model.max_model_len) == ("qwen3.8-27b", 262144)
 
 
 async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:

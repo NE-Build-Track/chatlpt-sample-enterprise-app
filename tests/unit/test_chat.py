@@ -1,7 +1,9 @@
 """A reply end to end against the scripted backend: events, both books, failures, the detached run."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -9,7 +11,7 @@ import pytest
 from chatlpt.contracts import Money, NewMessage, NewUser, ReplyChunk, ReplyEvent, TokenUsage, WholesaleCost
 from chatlpt.errors import ChatUnavailable, ReplyFailed
 from chatlpt.runtime import Application
-from chatlpt.testing import MemoryStore, ScriptedBackend
+from chatlpt.testing import FixedClock, MemoryStore, ScriptedBackend
 
 
 async def collect(queue: asyncio.Queue[ReplyEvent | None]) -> list[ReplyEvent]:
@@ -44,6 +46,47 @@ async def test_reply_writes_both_books_and_titles_the_conversation(
     assert turns[0].role == "system" and turns[-1] == turns[-1].model_copy(
         update={"content": "Hello there, model"}
     )
+
+
+@pytest.mark.parametrize(
+    ("opening_ms", "chunk_ms", "charged"),
+    [
+        (1200, 1000, "0.00055"),  # 1.2 s to open and three chunks of 1 s: 4.2 s, charged as 5
+        (0, 0, "0.0003"),
+        (0, -1000, "0.0003"),  # the wall clock stepped back
+    ],
+)
+async def test_a_reply_is_charged_from_the_request_to_its_last_chunk(
+    application: Application,
+    backend: ScriptedBackend,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
+    opening_ms: int,
+    chunk_ms: int,
+    charged: str,
+) -> None:
+    """D40: a runner may bill the seconds, and it starts before the first word arrives."""
+    open_reply = backend.open_reply
+
+    async def slow_reply(*args: Any, **kwargs: Any) -> Any:
+        clock.advance(milliseconds=opening_ms)
+        reply = await open_reply(*args, **kwargs)
+        chunks = reply._iterate()
+
+        async def slowly() -> AsyncIterator[ReplyChunk]:
+            async for chunk in chunks:
+                clock.advance(milliseconds=chunk_ms)
+                yield chunk
+
+        monkeypatch.setattr(reply, "_iterate", slowly)
+        return reply
+
+    monkeypatch.setattr(backend, "open_reply", slow_reply)
+    user = await application.auth.signup(NewUser(email="t@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+    final = events[-1].message
+    assert final is not None and final.retail == Money(amount=Decimal(charged))
 
 
 async def test_network_cost_is_read_from_the_engine_every_time(

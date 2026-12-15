@@ -53,7 +53,7 @@ class Settings(Contract):
     issuer_client_secret: SecretStr | None = None
 
     # the model
-    chat_app: str = "chat"  # D36
+    chat_app: str = "blueclaw/chat/qwen3.8-27b"  # D40
     # D8: only runners on these orchestrators are offered to the engine (comma-separated URLs)
     approved_orchestrators: str = (
         "https://orch-us-central.xodeapp.xyz:18935,https://us-central-metrics.speedybird.xyz:28935,"

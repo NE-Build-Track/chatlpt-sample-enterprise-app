@@ -1,6 +1,7 @@
 """Routes: health, accounts, CSRF, conversations, the SSE reply, usage and admin."""
 
 import json
+from decimal import Decimal
 
 import httpx
 
@@ -52,7 +53,7 @@ async def test_conversation_lifecycle_and_sse_reply(
         frames = (await stream.aread()).decode().strip().split("\n\n")
     events = [json.loads(frame.split("\ndata: ", 1)[1]) for frame in frames]
     assert [e["type"] for e in events] == ["start", "content", "done"]
-    assert events[-1]["message"]["retail"]["amount"] == "0.0003"  # the minimum per reply (D38)
+    assert Decimal(events[-1]["message"]["retail"]["amount"]) == Decimal("0.0003")  # the minimum (D38)
     assert events[-1]["message"]["wholesale"]["status"] == "pending"
     detail = await client.get(f"/api/conversations/{conversation_id}")
     assert detail.status_code == 200
@@ -84,6 +85,7 @@ async def test_model_endpoint_reports_availability_and_prices(
     await signup(client, "alice@example.com")
     model = await client.get("/api/model")
     assert model.json()["chat_available"] and model.json()["prices"]["minimum_per_reply"] == "0.0003"
+    assert model.json()["prices"]["minimum_per_second"] == "0.00005"
     backend.available = (False, "stale discovery")
     assert (await client.get("/api/model")).json()["reason"] == "stale discovery"
 

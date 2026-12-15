@@ -182,7 +182,7 @@ function CostLine({ message }: { message: Message }) {
         <TooltipTrigger asChild>
           <span className="cursor-default">retail {formatMoney(message.retail)}</span>
         </TooltipTrigger>
-        <TooltipContent>What this reply costs you: its tokens at Alibaba Cloud's list price for Qwen3.8-27B, with a minimum per reply.</TooltipContent>
+        <TooltipContent>What this reply costs you: its tokens at Alibaba Cloud's list price for Qwen3.8-27B, or a minimum for the time it took, whichever is more.</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>

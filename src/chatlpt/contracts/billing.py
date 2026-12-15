@@ -1,6 +1,7 @@
 """Billing contracts: tokens, prices and the two books (docs/product-specs/chatlpt.md#usage-and-cost).
 
-Retail is ChatLPT's own prices: tokens times list price with a minimum per reply, and a price per picture.
+Retail is ChatLPT's own prices: tokens times list price with a minimum per reply that grows with the time it
+takes, and a price per picture.
 Wholesale is the engine's network cost. Neither is derived from the other, but a runner is bought only
 below what a customer pays (D38). A wholesale cost that has not arrived is ``pending``, never zero.
 """
@@ -29,15 +30,15 @@ class TokenUsage(Contract):
 
 
 class LeastCharge(Contract):
-    """The least a customer pays for one unit of work, in the units the network bills: one request
-    (``fixed``) or one second. A runner's price must stay below it (D38)."""
+    """The least a customer pays for one sale, in USD: ``base`` however short it is, and ``per_second`` more
+    for each second it runs. A runner's price must stay below it, per request or per second (D38, D40)."""
 
-    amount: Decimal  # USD
-    unit: Literal["fixed", "seconds"]
+    base: Decimal
+    per_second: Decimal = Decimal(0)  # 0: time is not sold, so a runner billed per second is not bought
 
 
 class PriceTable(Contract):
-    """List prices per million tokens for one model, with provenance (D4), and our minimum per reply (D38)."""
+    """List prices per million tokens for one model, with provenance (D4), and our minimum (D38, D40)."""
 
     model: str
     vendor: str
@@ -47,13 +48,14 @@ class PriceTable(Contract):
     output_per_m: Decimal
     cached_input_per_m: Decimal | None = None
     thinking_output_per_m: Decimal | None = None
-    minimum_per_reply: Decimal = Field(gt=0)  # ChatLPT's own, not the vendor's
+    minimum_per_reply: Decimal = Field(gt=0)  # both ChatLPT's own, not the vendor's: at least this much,
+    minimum_per_second: Decimal = Field(ge=0)  # and this much more for each second the reply took
     source_url: str
     observed_at: datetime
 
     @property
     def least_charge(self) -> LeastCharge:
-        return LeastCharge(amount=self.minimum_per_reply, unit="fixed")
+        return LeastCharge(base=self.minimum_per_reply, per_second=self.minimum_per_second)
 
 
 # "unknown": the engine has no record of the job (its database was reset). Shown as unknown, never $0.
@@ -103,7 +105,7 @@ class ImagePriceTable(Contract):
 
     @property
     def least_charge(self) -> LeastCharge:
-        return LeastCharge(amount=self.price_per_unit, unit="fixed")  # a picture is at least one megapixel
+        return LeastCharge(base=self.price_per_unit)  # a picture is at least one megapixel
 
 
 class UsageRecord(Contract):

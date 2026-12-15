@@ -125,7 +125,7 @@ async def served(
     )
     built = await build_engine(
         engine_settings,
-        apps={"a": LeastCharge(amount=Decimal(1), unit="fixed")},
+        apps={"a": LeastCharge(base=Decimal(1))},
         approved_hosts=frozenset(),
         clock=clock,
         resolve=functools.partial(LinkedUserAuthenticator, links=store, tenant_id=TENANT),
