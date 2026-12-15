@@ -64,6 +64,8 @@ async def test_discovery_metadata_wins_and_costs_nothing() -> None:
     context = ContextService(
         backend, store, clock, ttl=timedelta(hours=24), override=None, metadata=Advertised()
     )
+    named = await context.model(APP)
+    assert named is not None and named.model_id == "Qwen3.8-27B"  # known before the first reply
     assert await context.window(uuid4(), APP) == 131072
     assert backend.model_info_calls == 0  # no paid call
     cached = await store.get_model_info(APP)

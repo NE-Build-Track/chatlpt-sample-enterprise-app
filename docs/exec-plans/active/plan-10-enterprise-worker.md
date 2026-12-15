@@ -94,3 +94,5 @@ that.
 what ChatLPT pays the network (D33), not what it charges its users (D4). The two are separate: a reply on `chat`
 costs a fixed $0.00012, and the user pays by tokens at Qwen3.8-27B's list price. Only a very short reply is
 charged less than it cost: with the 54 prompt tokens of the paid test, one under 31 output tokens.
+
+2026-12-15 — **`chat` is the default chat app** (D36, the owner's decision). Pricing is unchanged.

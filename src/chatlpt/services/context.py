@@ -35,7 +35,7 @@ class ContextService:
 
     async def window(self, user_id: UUID, app: str) -> int:
         """Discovery metadata first (free), then the cache, then ``GET /v1/models`` (paid), then fallbacks."""
-        advertised = self._metadata.model_from_discovery(app) if self._metadata is not None else None
+        advertised = self._advertised(app)
         if advertised is not None:
             cached = await self._cache.get_model_info(app)
             if (
@@ -76,7 +76,11 @@ class ContextService:
         return self._metadata is None or self._metadata.thinks(app)
 
     async def model(self, app: str) -> ModelInfo | None:
-        return await self._cache.get_model_info(app)
+        """What the app's runners say of their model now, else what was last cached. Never a paid call."""
+        return self._advertised(app) or await self._cache.get_model_info(app)
+
+    def _advertised(self, app: str) -> ModelInfo | None:
+        return None if self._metadata is None else self._metadata.model_from_discovery(app)
 
     @staticmethod
     def fit(

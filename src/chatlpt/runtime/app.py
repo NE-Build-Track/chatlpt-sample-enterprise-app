@@ -161,7 +161,6 @@ class Application:
         self.network = NetworkCostService(store, backend)  # read from the engine, never copied (D29)
         self.admin = AdminService(store, self.network)
         self._prices = prices
-        self._metadata = metadata
         self._tasks: list[asyncio.Task[None]] = []
         self._stop = asyncio.Event()
 
@@ -321,8 +320,6 @@ class Application:
             voice_ok, voice_reason = self.voice.ready()
             checks.append(Check(name="voice", ok=voice_ok, detail=voice_reason))
         info = await self.context.model(self.settings.chat_app)
-        if info is None and self._metadata is not None:
-            info = self._metadata.model_from_discovery(self.settings.chat_app)
         return AppHealth(
             ready=all(c.ok for c in checks if c.name == "database"),
             version=package_version(),

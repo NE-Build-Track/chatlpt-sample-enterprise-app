@@ -1,5 +1,7 @@
 # The `blueclaw/chat/qwen3.8-27b` runner
 
+> ChatLPT's default chat app until 2026-12-15 (D36). No runner offered it that day.
+
 Observed through the engine on 2026-10-14, 2026-10-17 and 2026-10-19 (builder-core evidence and the
 studio's `runner-schemas/blueclaw_chat_qwen3.8-27b.openapi.json`). Re-verify on first paid call.
 

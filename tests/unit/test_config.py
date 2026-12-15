@@ -20,7 +20,7 @@ def test_from_env_reads_prefixed_variables_and_keeps_defaults() -> None:
     )
     assert settings.http_port == 4000 and settings.temperature == Decimal("0.2")
     assert "admin_emails" not in settings.model_dump()
-    assert settings.chat_app == "blueclaw/chat/qwen3.8-27b"
+    assert settings.chat_app == "chat"
 
 
 def test_approved_hosts_are_parsed_from_urls() -> None:

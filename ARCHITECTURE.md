@@ -21,7 +21,7 @@ flowchart TB
     end
     Signer["node remote signer"]
     Bat["Clearinghouse Batteries"]
-    Orch["Orchestrators running blueclaw/chat/qwen3.8-27b"]
+    Orch["Orchestrators running the app chat"]
     IdP["Google (OIDC) / GitHub (OAuth 2.0)"]
     Browser -->|"session cookie"| HTTP --> RT --> SVC --> PROV
     AD -.implements.-> PROV

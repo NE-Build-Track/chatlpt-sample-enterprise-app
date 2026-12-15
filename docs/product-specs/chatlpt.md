@@ -35,7 +35,8 @@ coding agents.
 
 - Looks and behaves like ChatGPT: a conversation sidebar, a composer, Markdown replies with code
   blocks, a stop button, and a collapsible **Thinking** block when the model returns reasoning (D15).
-- One model: `blueclaw/chat/qwen3.8-27b`, served by vLLM on the approved orchestrators (D8).
+- One model at a time: the network app `chat` (Qwen2.5-7B, D36), served by vLLM on an approved orchestrator
+  (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner advertises.
 - Replies stream token by token through the engine (D1).
 - A reply cut off at the output limit offers **Continue generating** (D24); the continuation is a new
   segment that renders attached to the reply. Each conversation has a **thinking level**, off to high.
