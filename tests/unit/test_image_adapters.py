@@ -14,6 +14,7 @@ from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
 from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.adapters.pricing_images import FileImagePriceSource
+from chatlpt.config import Settings
 from chatlpt.errors import ChatUnavailable, InvalidRequest, ReplyFailed
 from tests.unit.engine_payments import engine_actors
 
@@ -52,7 +53,8 @@ def test_image_price_table_loads_and_missing_file_fails() -> None:
     assert str(table.price_per_unit) == "0.003" and table.unit == "megapixel"
     with pytest.raises(InvalidRequest):
         FileImagePriceSource(ROOT / "config" / "pricing" / "nope.json")
-    klein = FileImagePriceSource(ROOT / "config" / "pricing" / "flux-2-klein-4b.json").table()
+    klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)
+    assert klein.model == "fal-ai/flux-2/klein/4b"
     assert str(klein.price_per_unit) == "0.005" and klein.unit == "megapixel"  # D30
 
 

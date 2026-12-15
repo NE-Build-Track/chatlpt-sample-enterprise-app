@@ -51,7 +51,7 @@ coding agents.
 - On a phone the sidebar is a slide-in drawer opened from the header button.
 
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
-  to draw; the app runs `comfystream/fal-flux-schnell` through the engine, stores the file on the
+  to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
   prompt, size, retail (fal's list price per megapixel) and network cost. No image button.
 

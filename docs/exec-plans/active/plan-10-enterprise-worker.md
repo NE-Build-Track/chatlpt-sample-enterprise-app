@@ -96,3 +96,6 @@ costs a fixed $0.00012, and the user pays by tokens at Qwen3.8-27B's list price.
 charged less than it cost: with the 54 prompt tokens of the paid test, one under 31 output tokens.
 
 2026-12-15 — **`chat` is the default chat app** (D36, the owner's decision). Pricing is unchanged.
+
+2026-12-15 — **`text-to-image` is the default picture app** (D37, the owner's decision). Its retail price is unchanged
+and below its cost: $0.005 against about $0.04 while the runner refuses each first request (T13).

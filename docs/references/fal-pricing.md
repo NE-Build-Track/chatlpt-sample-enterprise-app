@@ -2,7 +2,7 @@
 
 Observed on **2026-10-19** at <https://fal.ai/models/fal-ai/flux/schnell>: "Your request will cost
 **$0.003 per megapixel**. Images are billed by rounding up to the nearest megapixel." The
-machine-readable copy the app loads is [`config/pricing/fal-flux-schnell.json`](../../config/pricing/fal-flux-schnell.json).
+machine-readable copy, the default until D37, is [`config/pricing/fal-flux-schnell.json`](../../config/pricing/fal-flux-schnell.json).
 
 | Size preset | Pixels | Billed megapixels | Retail |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ The network's wholesale price for `comfystream/fal-flux-schnell` on ai1.eliteenc
 1,250,342,569,331 wei per run, about **$0.0030** on 2026-10-19. For a default-size image the two books
 are therefore nearly equal; the margin story is in chat, not images.
 
-## FLUX.2 [klein] 4B (the `openai.images.v1` runner, D30)
+## FLUX.2 [klein] 4B (the default picture app, D30 and D37)
 
 Observed on **2026-11-18** at <https://fal.ai/models/fal-ai/flux-2/klein/4b>: "Price: **$0.005 per
 megapixels**". The page states no rounding rule; the app rounds up to the nearest megapixel, as it does
@@ -28,5 +28,5 @@ The app asks this runner for 512×512 whatever the preset ([orchestrators.md](or
 every image is one billed megapixel: $0.005 retail.
 
 The network's wholesale price for `text-to-image` on ai1.eliteencoder.net was a fixed
-11,125,095,244,150 wei per run, about **$0.02**, on 2026-11-18. An image there costs the operator more
-than its retail price.
+11,125,095,244,150 wei per run, about **$0.02**, on 2026-11-18, and still $0.02 on 2026-12-15. The runner has refused each first request
+and drawn the second, and both are paid (T13), so a picture has cost about **$0.04** against $0.005 retail.

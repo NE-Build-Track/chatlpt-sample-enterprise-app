@@ -59,7 +59,7 @@ and plans checked in as artifacts.
   the output limit. With a model that can think: a collapsible **Thinking** block and a per-conversation
   thinking level (D35).
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
-  `generate_image` tool, the app runs FLUX.1 [schnell] (`comfystream/fal-flux-schnell`) through the
+  `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price (fal's
   list price per megapixel) and the network cost.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
