@@ -283,6 +283,22 @@ async def test_a_hang_up_waits_for_the_runners_answer_to_a_cut_only_so_long(
     assert call.ending == "hangup" and voice_messages(env) == []
 
 
+async def test_a_cut_the_runner_refuses_does_not_hold_up_the_hang_up(env: Env) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.audio.delta", "item_id": "a1", "delta": "UklG"})
+        await until(lambda: client.of_type("response.audio.delta"))
+        client.say({"type": "conversation.item.truncate", "item_id": "a1", "audio_end_ms": 2400})
+        await until(lambda: "conversation.item.truncate" in link.sent_types())
+        link.emit({"type": "error", "error": {"code": "invalid_value", "param": "audio_end_ms"}})
+        await until(lambda: client.of_type("error"))
+        client.say({"type": "chatlpt.hangup"})
+
+    started = asyncio.get_running_loop().time()
+    call, _, _ = await run_call(env, script)
+    assert call.ending == "hangup" and voice_messages(env) == []
+    assert asyncio.get_running_loop().time() - started < voice_relay.TRUNCATE_SETTLE_S / 2
+
+
 async def test_a_spoken_picture_runs_once_per_runner_call_id_and_the_runner_continues(env: Env) -> None:
     draw = {
         "type": "function_call",

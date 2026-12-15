@@ -231,6 +231,10 @@ class VoiceRelay:
                     kept.set()
         elif kind == "response.done":
             self._tool_calls(event.get("response"))
+        elif kind == "error":  # it does not say which event it answers; a refused cut has nothing to wait for
+            for cut in self._cut.values():
+                cut.set()
+            self._cut.clear()
 
     async def _keep(
         self, role: Role, item_id: object, transcript: object, *, interrupted: bool = False
