@@ -72,6 +72,7 @@ LedgerKind = Literal["chat", "image", "voice"]
 class ImagePriceTable(Contract):
     """A vendor's list price per megapixel for an image model, with provenance (D25)."""
 
+    app: str  # the runner app whose pictures are sold at this price: ``CHATLPT_IMAGE_APP``
     model: str
     vendor: str
     region: str

@@ -1,4 +1,5 @@
 {
+  "app": "comfystream/fal-flux-schnell",
   "model": "fal-ai/flux/schnell",
   "vendor": "fal.ai",
   "region": "global",
