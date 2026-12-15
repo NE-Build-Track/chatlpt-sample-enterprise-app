@@ -8,6 +8,7 @@ import pytest
 
 from chatlpt.contracts import (
     Conversation,
+    IssuerIdentity,
     Message,
     ModelInfo,
     Money,
@@ -269,3 +270,27 @@ async def test_voice_calls_and_their_spoken_messages(app_store: AppStore) -> Non
     assert (loaded.content, loaded.finish_reason) == ("The capital of", "interrupted")
     await app_store.delete_conversation(conversation.id)  # the call's row outlives it, as the ledger does
     assert await app_store.get_call(call.id) == ended
+
+
+async def test_a_company_account_is_one_user_and_a_user_one_account_per_issuer(app_store: AppStore) -> None:
+    ann, bob = user(), user("b@example.com")
+    for person in (ann, bob):
+        await app_store.create_user(person, None)
+    here, there = "https://login.example/realms/" + "r" * 60, "https://other.example"
+    first = IssuerIdentity(issuer=here, subject="s-1", email="a@corp.example")
+    await app_store.link_issuer(ann.id, first)
+    await app_store.link_issuer(ann.id, IssuerIdentity(issuer=there, subject="s-1"))
+    assert await app_store.user_by_issuer(here, "s-1") == ann
+    assert await app_store.issuer_link(ann.id, here) == first
+    assert await app_store.user_by_issuer("https://third.example", "s-1") is None  # a subject is per issuer
+
+    await app_store.link_issuer(ann.id, IssuerIdentity(issuer=here, subject="s-2"))  # another account of hers
+    assert await app_store.user_by_issuer(here, "s-1") is None
+    assert await app_store.user_by_issuer(here, "s-2") == ann
+    await app_store.link_issuer(bob.id, IssuerIdentity(issuer=here, subject="s-2"))  # the newest proof wins
+    assert await app_store.user_by_issuer(here, "s-2") == bob
+    assert await app_store.issuer_link(ann.id, here) is None
+    assert await app_store.user_by_issuer(there, "s-1") == ann  # the other issuer's link is untouched
+
+    await app_store.unlink_issuer(bob.id, here)
+    assert await app_store.user_by_issuer(here, "s-2") is None

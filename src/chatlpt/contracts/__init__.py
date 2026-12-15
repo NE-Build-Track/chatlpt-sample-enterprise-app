@@ -37,6 +37,7 @@ from chatlpt.contracts.health import AppHealth, Check
 from chatlpt.contracts.identity import (
     UNCLAIMED_PREFIX,
     ClaimNeeded,
+    IssuerIdentity,
     Login,
     NewUser,
     OAuthIdentity,
@@ -69,6 +70,7 @@ __all__ = [
     "EngineEnding",
     "GeneratedImage",
     "ImagePriceTable",
+    "IssuerIdentity",
     "LeastCharge",
     "LedgerKind",
     "Login",

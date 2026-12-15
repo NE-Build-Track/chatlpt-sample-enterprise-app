@@ -11,6 +11,7 @@ from chatlpt.contracts import (
     Conversation,
     GeneratedImage,
     ImagePriceTable,
+    IssuerIdentity,
     Message,
     ModelInfo,
     Money,
@@ -270,6 +271,7 @@ class MemoryStore:
         self.users: dict[UUID, User] = {}
         self.hashes: dict[UUID, str] = {}
         self.identities: dict[tuple[str, str], UUID] = {}
+        self.issuer_links: list[tuple[UUID, IssuerIdentity]] = []
         self.conversations: dict[UUID, Conversation] = {}
         self.messages: dict[UUID, Message] = {}
         self.records: dict[UUID, UsageRecord] = {}
@@ -301,6 +303,25 @@ class MemoryStore:
 
     async def link_identity(self, user_id: UUID, identity: OAuthIdentity) -> None:
         self.identities[(identity.provider, identity.subject)] = user_id
+
+    async def link_issuer(self, user_id: UUID, identity: IssuerIdentity) -> None:
+        kept = [
+            (owner, link)
+            for owner, link in self.issuer_links
+            if link.issuer != identity.issuer or (owner != user_id and link.subject != identity.subject)
+        ]
+        self.issuer_links = [*kept, (user_id, identity)]
+
+    async def user_by_issuer(self, issuer: str, subject: str) -> User | None:
+        found = (u for u, link in self.issuer_links if (link.issuer, link.subject) == (issuer, subject))
+        user_id = next(found, None)
+        return None if user_id is None else self.users.get(user_id)
+
+    async def issuer_link(self, user_id: UUID, issuer: str) -> IssuerIdentity | None:
+        return next((k for u, k in self.issuer_links if u == user_id and k.issuer == issuer), None)
+
+    async def unlink_issuer(self, user_id: UUID, issuer: str) -> None:
+        self.issuer_links = [(u, k) for u, k in self.issuer_links if u != user_id or k.issuer != issuer]
 
     async def user_by_identity(self, provider: OAuthProviderName, subject: str) -> User | None:
         user_id = self.identities.get((provider, subject))

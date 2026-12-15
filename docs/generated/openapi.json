@@ -104,6 +104,54 @@
         "title": "ClaimOut",
         "type": "object"
       },
+      "CompanyAccount": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "CompanyAccount",
+        "type": "object"
+      },
+      "ConnectOut": {
+        "description": "``mcp_url`` is null when this ChatLPT serves no MCP; ``account`` when none is connected.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyAccount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mcp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Url"
+          }
+        },
+        "title": "ConnectOut",
+        "type": "object"
+      },
       "Conversation": {
         "additionalProperties": false,
         "properties": {
@@ -1789,6 +1837,58 @@
         "summary": "Signup",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/connect": {
+      "delete": {
+        "operationId": "disconnect_api_connect_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disconnect",
+        "tags": [
+          "connect"
+        ]
+      },
+      "get": {
+        "operationId": "status_api_connect_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "connect"
+        ]
+      }
+    },
+    "/api/connect/start": {
+      "post": {
+        "operationId": "start_api_connect_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "connect"
         ]
       }
     },

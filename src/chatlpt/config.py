@@ -45,6 +45,13 @@ class Settings(Contract):
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None
 
+    # MCP (plan 11, D39): Claude Code, ChatGPT and other MCP clients use ChatLPT as the person signed in. The
+    # tokens' issuer and the endpoint are the engine's settings (LPB_AUTH, LPB_JWT_*, LPB_MCP_RESOURCE); these
+    # are ChatLPT's own client at that issuer, with which a person proves their company account.
+    mcp_enabled: bool = False
+    issuer_client_id: str | None = None
+    issuer_client_secret: SecretStr | None = None
+
     # the model
     chat_app: str = "chat"  # D36
     # D8: only runners on these orchestrators are offered to the engine (comma-separated URLs)

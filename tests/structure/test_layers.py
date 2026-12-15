@@ -31,14 +31,19 @@ CONFINED: dict[str, tuple[str, ...]] = {
     "livepeer_builder": (
         "adapters/engine.py",
         "adapters/engine_actors.py",
+        "adapters/engine_auth.py",
         "adapters/engine_images.py",
         "adapters/engine_voice.py",
         "adapters/discovery.py",
         "runtime/",
+        "http/mcp.py",  # mounts the engine's MCP endpoint
     ),
+    "mcp": ("http/mcp.py",),
+    "mcp_types": ("http/mcp.py",),
     "livepeer_gateway": (),  # the engine owns the SDK; discovery decorates the engine's source
     "authlib": ("adapters/oauth.py",),
-    "httpx": ("adapters/oauth.py", "adapters/images.py"),
+    "httpx": ("adapters/images.py",),
+    "httpx2": ("adapters/oauth.py",),  # what authlib uses
     "argon2": ("adapters/passwords.py",),
     "sqlalchemy": ("store/",),
     "alembic": ("store/",),

@@ -6,13 +6,14 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, event, insert, select, update
+from sqlalchemy import and_, delete, event, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from chatlpt.contracts import (
     Conversation,
     GeneratedImage,
+    IssuerIdentity,
     Message,
     ModelInfo,
     Money,
@@ -117,6 +118,47 @@ class SqlStore:
         async with self.engine.begin() as conn:
             await conn.execute(delete(t.identities).where(key))
             await conn.execute(insert(t.identities).values(_identity_values(user_id, identity)))
+
+    async def link_issuer(self, user_id: UUID, identity: IssuerIdentity) -> None:
+        links = t.issuer_links.c
+        taken = and_(
+            links.issuer == identity.issuer,
+            or_(links.subject == identity.subject, links.user_id == str(user_id)),
+        )
+        values = {
+            **identity.model_dump(),
+            "user_id": str(user_id),
+            "created_at": datetime.now(tz=None).astimezone(),
+        }
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(t.issuer_links).where(taken))
+            await conn.execute(insert(t.issuer_links).values(values))
+
+    async def user_by_issuer(self, issuer: str, subject: str) -> User | None:
+        query = (
+            select(t.users)
+            .join(t.issuer_links, t.issuer_links.c.user_id == t.users.c.id)
+            .where(t.issuer_links.c.issuer == issuer, t.issuer_links.c.subject == subject)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).mappings().first()
+        return r.user_from(row) if row else None
+
+    async def issuer_link(self, user_id: UUID, issuer: str) -> IssuerIdentity | None:
+        links = t.issuer_links.c
+        query = select(links.issuer, links.subject, links.email).where(
+            links.issuer == issuer, links.user_id == str(user_id)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).mappings().first()
+        return IssuerIdentity.model_validate(dict(row)) if row else None
+
+    async def unlink_issuer(self, user_id: UUID, issuer: str) -> None:
+        links = t.issuer_links.c
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                delete(t.issuer_links).where(links.issuer == issuer, links.user_id == str(user_id))
+            )
 
     async def user_by_identity(self, provider: OAuthProviderName, subject: str) -> User | None:
         query = (

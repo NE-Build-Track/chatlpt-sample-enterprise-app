@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import functools
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
@@ -9,10 +10,12 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from livepeer_builder import ActorApi, EngineSettings
+from livepeer_builder.protocols import Authenticator
 
 from chatlpt.adapters.clock import SystemClock
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider
+from chatlpt.adapters.oauth import IssuerAccounts as IssuerClient
 from chatlpt.adapters.passwords import Argon2Hasher
 from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
@@ -26,6 +29,8 @@ from chatlpt.protocols import (
     ImageBackend,
     ImageFiles,
     ImagePriceSource,
+    IssuerAccounts,
+    IssuerLinkStore,
     ModelMetadataSource,
     OAuthProvider,
     PasswordHasher,
@@ -34,6 +39,7 @@ from chatlpt.protocols import (
     VoicePriceSource,
 )
 from chatlpt.runtime.engine import build_engine
+from chatlpt.runtime.mcp import CONNECT_PATH, McpHost, check_mcp, public_url
 from chatlpt.services.admin import AdminService
 from chatlpt.services.auth import AuthService
 from chatlpt.services.billing import BillingService
@@ -42,6 +48,7 @@ from chatlpt.services.context import ContextService
 from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
 from chatlpt.services.limits import AttemptLimiter
+from chatlpt.services.links import LinkService
 from chatlpt.services.network import NetworkCostService
 from chatlpt.services.voice import VoicePolicy, VoiceService
 from chatlpt.store import SqlStore
@@ -68,6 +75,34 @@ def _check_tenant(settings: Settings, engine_settings: EngineSettings | None) ->
         )
 
 
+def _linked_users(
+    settings: Settings, links: IssuerLinkStore
+) -> Callable[[Authenticator], Authenticator] | None:
+    if not settings.mcp_enabled or settings.tenant_id is None:
+        return None
+    from chatlpt.adapters.engine_auth import LinkedUserAuthenticator
+
+    return functools.partial(
+        LinkedUserAuthenticator,
+        links=links,
+        tenant_id=settings.tenant_id,
+        connect_url=public_url(settings, CONNECT_PATH),
+    )
+
+
+def _issuer_client(settings: Settings, engine_settings: EngineSettings) -> IssuerClient:
+    issuer, client_id, secret = (
+        engine_settings.jwt_issuer,
+        settings.issuer_client_id,
+        settings.issuer_client_secret,
+    )
+    if not (issuer and client_id and secret):  # check_mcp and the engine's own settings refuse it first
+        raise ValueError("CHATLPT_MCP_ENABLED needs LPB_JWT_ISSUER and ChatLPT's client at it")
+    return IssuerClient(
+        issuer, client_id, secret.get_secret_value(), allow_http=engine_settings.jwt_allow_http
+    )
+
+
 class Application:
     def __init__(
         self,
@@ -86,6 +121,8 @@ class Application:
         image_prices: ImagePriceSource | None = None,
         voice_backend: VoiceBackend | None = None,
         voice_prices: VoicePriceSource | None = None,
+        mcp: McpHost | None = None,
+        issuer: IssuerAccounts | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -93,6 +130,9 @@ class Application:
         self.clock = clock
         self.oauth = oauth
         self._engine = engine
+        self.mcp = mcp
+        self.issuer = issuer
+        self.links = None if issuer is None else LinkService(store, issuer.issuer)
         params = ChatParams(
             system_prompt=settings.system_prompt,
             temperature=settings.temperature,
@@ -182,6 +222,7 @@ class Application:
         cls, settings: Settings, engine_settings: EngineSettings | None, opened: contextlib.AsyncExitStack
     ) -> "Application":
         _check_tenant(settings, engine_settings)
+        check_mcp(settings, engine_settings)
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
@@ -201,7 +242,11 @@ class Application:
             )
             engine_settings = None
         built = await build_engine(
-            engine_settings, apps=apps, approved_hosts=settings.approved_orchestrator_hosts, clock=clock
+            engine_settings,
+            apps=apps,
+            approved_hosts=settings.approved_orchestrator_hosts,
+            clock=clock,
+            resolve=_linked_users(settings, store),
         )
         if built is not None:
             opened.push_async_callback(built[0].stop)
@@ -210,6 +255,8 @@ class Application:
         metadata: ModelMetadataSource | None = None
         image_backend: ImageBackend | None = None
         voice_backend: VoiceBackend | None = None
+        mcp: McpHost | None = None
+        issuer: IssuerAccounts | None = None
         if built is not None and settings.tenant_id is not None:  # no tenant, no engine (above)
             from chatlpt.adapters.engine import BufferedEngineChat, StreamingEngineChat
             from chatlpt.adapters.engine_actors import EngineActors
@@ -230,6 +277,9 @@ class Application:
             backend = adapter(
                 engine, actors, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
             )
+            if settings.mcp_enabled and engine_settings is not None:
+                mcp = McpHost(built_engine, engine_settings)
+                issuer = _issuer_client(settings, engine_settings)
         oauth: dict[str, OAuthProvider] = {}
         if settings.google_client_id and settings.google_client_secret:
             oauth["google"] = GoogleProvider(
@@ -254,6 +304,8 @@ class Application:
             image_prices=image_prices,
             voice_backend=voice_backend,
             voice_prices=voice_prices,
+            mcp=mcp,
+            issuer=issuer,
         )
 
     async def start(self) -> None:

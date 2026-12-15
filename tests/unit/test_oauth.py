@@ -2,13 +2,13 @@
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 
 from chatlpt.adapters import oauth
-from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider
-from chatlpt.errors import NotAuthenticated, UnverifiedEmail
+from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider, IssuerAccounts
+from chatlpt.errors import IssuerUnavailable, NotAuthenticated, UnverifiedEmail
 
 REDIRECT = "http://localhost:3050/api/auth/oauth/google/callback"
 
@@ -38,13 +38,13 @@ async def test_google_identity_comes_from_userinfo(monkeypatch: pytest.MonkeyPat
     await _patch_token(monkeypatch)
     seen: dict[str, str] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen["auth"] = request.headers["authorization"]
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"sub": "g-1", "email": "Carol@Example.com", "email_verified": True, "name": "Carol"}
         )
 
-    provider = GoogleProvider("cid", "secret", transport=httpx.MockTransport(handler))
+    provider = GoogleProvider("cid", "secret", transport=httpx2.MockTransport(handler))
     identity = await provider.exchange(REDIRECT, "c0de", "n")
     assert identity.provider == "google" and identity.subject == "g-1"
     assert identity.email == "carol@example.com" and identity.display_name == "Carol"
@@ -53,12 +53,12 @@ async def test_google_identity_comes_from_userinfo(monkeypatch: pytest.MonkeyPat
 
 async def test_google_rejects_unverified_email(monkeypatch: pytest.MonkeyPatch) -> None:
     await _patch_token(monkeypatch)
-    transport = httpx.MockTransport(
-        lambda _: httpx.Response(200, json={"sub": "g-1", "email": "x@y", "email_verified": False})
+    transport = httpx2.MockTransport(
+        lambda _: httpx2.Response(200, json={"sub": "g-1", "email": "x@y", "email_verified": False})
     )
     with pytest.raises(UnverifiedEmail):
         await GoogleProvider("cid", "secret", transport=transport).exchange(REDIRECT, "c0de", "n")
-    failing = httpx.MockTransport(lambda _: httpx.Response(500))
+    failing = httpx2.MockTransport(lambda _: httpx2.Response(500))
     with pytest.raises(NotAuthenticated):
         await GoogleProvider("cid", "secret", transport=failing).exchange(REDIRECT, "c0de", "n")
 
@@ -66,10 +66,10 @@ async def test_google_rejects_unverified_email(monkeypatch: pytest.MonkeyPatch) 
 async def test_github_identity_uses_the_primary_verified_email(monkeypatch: pytest.MonkeyPatch) -> None:
     await _patch_token(monkeypatch)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/user":
-            return httpx.Response(200, json={"id": 42, "login": "dave", "name": None})
-        return httpx.Response(
+            return httpx2.Response(200, json={"id": 42, "login": "dave", "name": None})
+        return httpx2.Response(
             200,
             json=[
                 {"email": "old@example.com", "primary": False, "verified": True},
@@ -77,7 +77,7 @@ async def test_github_identity_uses_the_primary_verified_email(monkeypatch: pyte
             ],
         )
 
-    identity = await GitHubProvider("cid", "secret", transport=httpx.MockTransport(handler)).exchange(
+    identity = await GitHubProvider("cid", "secret", transport=httpx2.MockTransport(handler)).exchange(
         REDIRECT, "c0de", "n"
     )
     assert identity.provider == "github" and identity.subject == "42"
@@ -87,18 +87,18 @@ async def test_github_identity_uses_the_primary_verified_email(monkeypatch: pyte
 async def test_github_without_a_verified_primary_email_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     await _patch_token(monkeypatch)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/user":
-            return httpx.Response(200, json={"id": 1, "login": "x"})
-        return httpx.Response(200, json=[{"email": "a@b", "primary": True, "verified": False}])
+            return httpx2.Response(200, json={"id": 1, "login": "x"})
+        return httpx2.Response(200, json=[{"email": "a@b", "primary": True, "verified": False}])
 
     with pytest.raises(UnverifiedEmail):
-        await GitHubProvider("cid", "secret", transport=httpx.MockTransport(handler)).exchange(
+        await GitHubProvider("cid", "secret", transport=httpx2.MockTransport(handler)).exchange(
             REDIRECT, "c0de", "n"
         )
     with pytest.raises(NotAuthenticated):
         await GitHubProvider(
-            "cid", "secret", transport=httpx.MockTransport(lambda _: httpx.Response(401))
+            "cid", "secret", transport=httpx2.MockTransport(lambda _: httpx2.Response(401))
         ).exchange(REDIRECT, "c0de", "n")
 
 
@@ -124,19 +124,64 @@ async def test_missing_access_token_is_refused() -> None:
 async def test_the_token_exchange_sends_the_pkce_verifier_and_maps_provider_errors() -> None:
     sent: dict[str, str] = {}
 
-    def token_endpoint(request: httpx.Request) -> httpx.Response:
-        sent.update(dict(httpx.QueryParams(request.content.decode())))
-        return httpx.Response(400, json={"error": "invalid_grant"})  # e.g. a code used twice
+    def token_endpoint(request: httpx2.Request) -> httpx2.Response:
+        sent.update(dict(httpx2.QueryParams(request.content.decode())))
+        return httpx2.Response(400, json={"error": "invalid_grant"})  # e.g. a code used twice
 
-    provider = GoogleProvider("cid", "secret", transport=httpx.MockTransport(token_endpoint))
+    provider = GoogleProvider("cid", "secret", transport=httpx2.MockTransport(token_endpoint))
     with pytest.raises(NotAuthenticated, match="google sign-in failed"):
         await provider.exchange(REDIRECT, "c0de", "the-verifier")
     assert sent["code_verifier"] == "the-verifier" and sent["code"] == "c0de"
 
-    def unreachable(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("no route", request=request)
+    def unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no route", request=request)
 
     with pytest.raises(NotAuthenticated, match="ConnectError"):
-        await GoogleProvider("cid", "secret", transport=httpx.MockTransport(unreachable)).exchange(
+        await GoogleProvider("cid", "secret", transport=httpx2.MockTransport(unreachable)).exchange(
             REDIRECT, "c0de", "v"
         )
+
+
+ISSUER = "https://login.example/realms/corp"
+DOCUMENT = {
+    "issuer": ISSUER,
+    "authorization_endpoint": ISSUER + "/auth",
+    "token_endpoint": ISSUER + "/token",
+    "userinfo_endpoint": ISSUER + "/userinfo",
+}
+
+
+def issuer_accounts(document: dict[str, str], status: int = 200) -> tuple[IssuerAccounts, list[str]]:
+    asked: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        asked.append(str(request.url))
+        return httpx2.Response(status, json=document)
+
+    return IssuerAccounts(ISSUER, "cid", "secret", transport=httpx2.MockTransport(handler)), asked
+
+
+async def test_the_issuers_endpoints_are_read_once() -> None:
+    accounts, asked = issuer_accounts(DOCUMENT)
+    url = await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
+    assert url.startswith(ISSUER + "/auth?") and "state=st4te" in url and "code_challenge=" in url
+    await accounts.authorization_url(REDIRECT, "again", "v" * 48)
+    assert asked == [ISSUER + "/.well-known/openid-configuration"]
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        ({"issuer": "https://evil.example"}, 200),
+        ({"authorization_endpoint": "http://login.example/auth"}, 200),  # plain http, not allowed here
+        ({}, 503),
+    ],
+)
+async def test_an_issuer_that_cannot_be_trusted_or_read_is_unavailable(
+    change: dict[str, str], status: int
+) -> None:
+    accounts, asked = issuer_accounts({**DOCUMENT, **change}, status)
+    for _ in range(2):  # a bad answer is not kept: the next person asks again
+        with pytest.raises(IssuerUnavailable):
+            await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
+    assert len(asked) == 2

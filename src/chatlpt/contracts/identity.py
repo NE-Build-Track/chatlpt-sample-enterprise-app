@@ -56,6 +56,18 @@ class OAuthIdentity(Contract):
     display_name: str = ""
 
 
+class IssuerIdentity(Contract):
+    """A company account at the issuer of MCP's access tokens, linked to a ChatLPT user (D39).
+
+    The pair (``issuer``, ``subject``) is the identity: a subject means nothing at another issuer. The email
+    is only shown to its owner, never matched: nothing here says the issuer verified it.
+    """
+
+    issuer: str
+    subject: str = Field(min_length=1, max_length=200)  # what the engine takes of a token's ``sub``
+    email: str | None = None
+
+
 class ClaimNeeded(Contract):
     """A provider proved ``identity.email``, but an unverified password account already uses it (D26).
 

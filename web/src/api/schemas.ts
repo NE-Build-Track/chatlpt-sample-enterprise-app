@@ -219,3 +219,10 @@ export type VoiceAvailability = z.infer<typeof VoiceAvailability>;
 
 export const VoiceStarted = z.object({ call: VoiceCall, socket_path: z.string() });
 export type VoiceStarted = z.infer<typeof VoiceStarted>;
+
+// ``mcp_url`` is null when this ChatLPT serves no MCP; ``account`` when no company account is connected.
+export const ConnectStatus = z.object({
+  mcp_url: z.string().nullable(),
+  account: z.object({ email: z.string().nullable() }).nullable(),
+});
+export type ConnectStatus = z.infer<typeof ConnectStatus>;
