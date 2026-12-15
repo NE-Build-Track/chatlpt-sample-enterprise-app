@@ -18,7 +18,7 @@ from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.adapters.pricing_voice import FileVoicePriceSource
 from chatlpt.config import Settings
-from chatlpt.contracts import AppHealth, ChatParams, Check, PriceTable
+from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, PriceTable
 from chatlpt.protocols import (
     AppStore,
     ChatBackend,
@@ -68,14 +68,16 @@ def _check_tenant(settings: Settings, engine_settings: EngineSettings | None) ->
         )
 
 
-def _check_image_price(settings: Settings, priced_app: str) -> None:
-    """Pictures are sold at the price file's rate, so the file must be the picture app's own. An ``.env``
-    that names one app and leaves the file at its default would charge another's price, unnoticed."""
-    if settings.tools_enabled and settings.image_app != priced_app:
+def _check_picture_app(settings: Settings, priced: ImagePriceTable) -> None:
+    """The picture app, the format it speaks and its price are three settings about one app. An ``.env`` that
+    names an app and leaves another of them at its default would charge another app's price, or pay for
+    requests the app refuses, unnoticed."""
+    if settings.tools_enabled and (settings.image_app, settings.image_api) != (priced.app, priced.api):
         raise ValueError(
-            f"the picture price file {settings.image_pricing_file} is for {priced_app}, and "
-            f"CHATLPT_IMAGE_APP is {settings.image_app}: set CHATLPT_IMAGE_APP, CHATLPT_IMAGE_API and "
-            "CHATLPT_IMAGE_PRICING_FILE for the same app"
+            f"the picture price file {settings.image_pricing_file} is for {priced.app}, which speaks "
+            f"{priced.api}; CHATLPT_IMAGE_APP is {settings.image_app} and CHATLPT_IMAGE_API is "
+            f"{settings.image_api}: set CHATLPT_IMAGE_APP, CHATLPT_IMAGE_API and CHATLPT_IMAGE_PRICING_FILE "
+            "for the same app"
         )
 
 
@@ -193,7 +195,7 @@ class Application:
     ) -> "Application":
         _check_tenant(settings, engine_settings)
         image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
-        _check_image_price(settings, image_prices.table().app)
+        _check_picture_app(settings, image_prices.table())
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)

@@ -177,7 +177,7 @@ async def test_a_worker_whose_tenant_is_not_chatlpts_does_not_start(tmp_path: Pa
         await app.stop()
 
 
-async def test_pictures_are_not_sold_at_another_apps_price(tmp_path: Path) -> None:
+async def test_the_picture_app_its_format_and_its_price_file_must_agree(tmp_path: Path) -> None:
     """An ``.env`` older than D37 names the fal app and leaves the price file at what is now another app's."""
     old = {
         "database_url": f"sqlite+aiosqlite:///{tmp_path}/app.db",
@@ -190,6 +190,9 @@ async def test_pictures_are_not_sold_at_another_apps_price(tmp_path: Path) -> No
     fal = str(ROOT / "config" / "pricing" / "fal-flux-schnell.json")
     with pytest.raises(ValueError, match=r"text-to-image.*comfystream/fal-flux-schnell.*IMAGE_PRICING_FILE"):
         await Application.from_settings(Settings(**old, image_pricing_file=klein), None)
+    older = old | {"image_api": Settings().image_api}  # older than D30: it names no format either
+    with pytest.raises(ValueError, match=r"speaks fal.*CHATLPT_IMAGE_API is openai"):
+        await Application.from_settings(Settings(**older, image_pricing_file=fal), None)
     assert not (tmp_path / "app.db").exists()  # refused before anything is opened
 
     for agreed in ({"image_pricing_file": fal}, {"image_pricing_file": klein, "tools_enabled": False}):

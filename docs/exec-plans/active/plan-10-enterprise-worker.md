@@ -83,6 +83,12 @@ Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT b
 for each tenant worked, for $0.00024 in all ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)),
 which finishes step 5.
 
+2026-12-15 — **Review fixes.** An `.env` that named the fal picture app and no price file would have charged
+the new default's price once compose stopped forcing the file. The picture app, its format and its price file
+are now checked against each other at the start. The page names no model while no runner offers the app. The
+docs now say that the start-up tenant check compares two settings and not the token, and that a worker runs
+outside `deploy/compose.yaml`, which has not been tried with one.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
