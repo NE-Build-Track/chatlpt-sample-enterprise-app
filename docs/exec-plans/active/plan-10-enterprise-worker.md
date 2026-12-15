@@ -113,6 +113,12 @@ from 3 November. Its `/v1/admin/*` routes are gone (now `/v1/clearinghouse/*`), 
 `tenant_id`. To roll back, restore that backup and roll Railway back to `f23d95c7`, which it still offers; the old build
 cannot run on the new database. ChatLPT uses neither production service.
 
+2026-12-15 — **Review fixes.** An `.env` that named the fal picture app and no price file would have charged
+the new default's price once compose stopped forcing the file. The picture app, its format and its price file
+are now checked against each other at the start. The page names no model while no runner offers the app. The
+docs now say that the start-up tenant check compares two settings and not the token, and that a worker runs
+outside `deploy/compose.yaml`, which has not been tried with one.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The

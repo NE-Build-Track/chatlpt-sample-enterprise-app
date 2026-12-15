@@ -1,6 +1,7 @@
 """Types layer: frozen pydantic models that cross a boundary. Imports nothing else in the package."""
 
 from chatlpt.contracts.billing import (
+    ImageApi,
     ImagePriceTable,
     LeastCharge,
     LedgerKind,
@@ -71,6 +72,7 @@ __all__ = [
     "Currency",
     "EngineEnding",
     "GeneratedImage",
+    "ImageApi",
     "ImagePriceTable",
     "IssuerIdentity",
     "LeastCharge",
