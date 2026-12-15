@@ -135,6 +135,42 @@ async def test_without_a_tenant_the_app_runs_without_the_engine(tmp_path: Path) 
         await app.stop()
 
 
+def work_role(tenant_id: str = "grant-1") -> dict[str, object]:
+    """An enterprise worker's settings: it pays through a remote clearinghouse, as that tenant's admin."""
+    return {
+        "role": "work",
+        "clearinghouse_url": "https://clearinghouse.test",
+        "clearinghouse_token": SecretStr("lpb_key"),
+        "clearinghouse_tenant_id": tenant_id,
+        "secret_key": SecretStr("A" * 43 + "="),  # 32 bytes: it keeps each user's payment key
+        "signer_url": SIGNER,
+    }
+
+
+def test_a_worker_reads_its_runners_from_the_clearinghouse(tmp_path: Path) -> None:
+    settings = engine_settings(tmp_path, **work_role())
+    assert settings.discovery_url == "https://clearinghouse.test/v1/clearinghouse/discovery"
+
+
+async def test_a_worker_whose_tenant_is_not_chatlpts_does_not_start(tmp_path: Path) -> None:
+    """Every allotment would be refused, one user at a time; the settings are wrong, so say so at once."""
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        session_secret=SecretStr("s"),
+        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        tenant_id="grant-1",
+    )
+    with pytest.raises(ValueError, match=r"CHATLPT_TENANT_ID.*LPB_CLEARINGHOUSE_TENANT_ID"):
+        await Application.from_settings(settings, engine_settings(tmp_path, **work_role("grant-2")))
+    assert not (tmp_path / "app.db").exists()  # refused before anything is opened
+
+    app = await Application.from_settings(settings, engine_settings(tmp_path, **work_role("grant-1")))
+    try:
+        assert app.backend is not None
+    finally:
+        await app.stop()
+
+
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:
     from chatlpt.adapters.engine import StreamingEngineChat
 

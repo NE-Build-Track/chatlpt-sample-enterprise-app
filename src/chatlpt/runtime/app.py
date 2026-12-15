@@ -56,6 +56,18 @@ def package_version() -> str:
         return "0.0.0"
 
 
+def _check_tenant(settings: Settings, engine_settings: EngineSettings | None) -> None:
+    """A worker pays as one tenant of its clearinghouse, and ChatLPT allots its users as one tenant: the
+    same one, or the clearinghouse refuses every allotment."""
+    if engine_settings is None or engine_settings.role != "work" or settings.tenant_id is None:
+        return
+    if settings.tenant_id != engine_settings.clearinghouse_tenant_id:
+        raise ValueError(
+            f"CHATLPT_TENANT_ID ({settings.tenant_id}) and LPB_CLEARINGHOUSE_TENANT_ID "
+            f"({engine_settings.clearinghouse_tenant_id}) must be the same tenant when LPB_ROLE=work"
+        )
+
+
 class Application:
     def __init__(
         self,
@@ -170,6 +182,7 @@ class Application:
     async def _build(
         cls, settings: Settings, engine_settings: EngineSettings | None, opened: contextlib.AsyncExitStack
     ) -> "Application":
+        _check_tenant(settings, engine_settings)
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)

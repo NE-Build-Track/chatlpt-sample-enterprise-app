@@ -14,6 +14,7 @@ from livepeer_builder import (
     Fees,
     JobCost,
     NoCapacity,
+    ProviderError,
     ProviderUnavailable,
     Runner,
 )
@@ -201,6 +202,17 @@ async def test_an_allotment_that_fails_is_unavailable_and_runs_nothing() -> None
     chat = BufferedEngineChat(
         engine, engine_actors(FakeAllotments(fails=ProviderUnavailable("down"))), FixedClock(), app=APP
     )
+    with pytest.raises(ChatUnavailable, match="network allowance"):
+        await chat.open_reply(UUID(int=3), HI, PARAMS, "a")
+    assert await engine.jobs.list_jobs(engine_actors().reader(UUID(int=3))) == []
+
+
+async def test_a_user_allotted_at_the_clearinghouse_by_another_engine_is_unavailable() -> None:
+    """A worker holds no key for an allocation made elsewhere (builder-core #242): the clearinghouse refuses
+    the allotment with a 409, which is not ``AlreadyAllotted`` (this engine's own record, which can pay)."""
+    engine = engine_with()
+    refused = FakeAllotments(fails=ProviderError(409, "actor already has an allocation"))
+    chat = BufferedEngineChat(engine, engine_actors(refused), FixedClock(), app=APP)
     with pytest.raises(ChatUnavailable, match="network allowance"):
         await chat.open_reply(UUID(int=3), HI, PARAMS, "a")
     assert await engine.jobs.list_jobs(engine_actors().reader(UUID(int=3))) == []
