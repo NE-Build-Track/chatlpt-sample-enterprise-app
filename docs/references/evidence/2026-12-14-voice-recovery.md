@@ -75,15 +75,36 @@ capital of France?" (10 s pause), "Please draw a picture of a red fox sitting in
 
 ![The call's conversation after the reload: the fox, the story and the repeated question with no reply between them, and the interrupted reply](2026-12-14-voice-picture.png)
 
-**Spoken replies were lost.** The conversation kept five user turns, the picture's tool call and the
+**Spoken replies were lost, since fixed below.** The conversation kept five user turns, the picture's tool call and the
 interrupted reply, but not the three other spoken replies. The runner streamed their transcripts (1514
 deltas), but never sent their `response.audio_transcript.done`, so ChatLPT kept nothing of them. The
 new speech engine is slow and speaks a reply in sentence-sized bursts. One spoken turn through the relay
 (`f5e89036`) finished its two-sentence answer 10.5 s after the question, and a long story was still
 being spoken 30 s after it was asked (`0f2d9ab4`). A reply the user talks over in a gap between bursts,
 or that is still being spoken when the call ends, is therefore lost even though part of it was heard.
-The page truncates a reply only while audio is playing (`audio.ts` `flush` returns nothing otherwise),
-and a hang-up truncates nothing. With Kokoro on 8 December, replies finished before the next turn.
+The page truncated a reply only while audio was playing, and a hang-up truncated nothing. With Kokoro on
+8 December, replies finished before the next turn.
+
+## The lost replies, fixed and checked live
+
+Fixed in `c4a0512`. The page now cuts the reply heard last when the user speaks or hangs up, if it is
+still playing or the runner had not finished it. It measures what was heard in the reply's own audio,
+because the runner refuses a truncate more than 200 ms past the audio it sent, and time since the
+reply began would count the silences between bursts too. At hang-up, the relay waits up to 3 s for the
+runner's answer to that cut before it ends the call.
+
+One call in headless Chromium, on the new build: `d43a07d7`, session `a12d5243`, 69 s, ended
+`hangup`. Its speech was the capital question, the long story, the capital question again in the middle
+of the story, the story again, then a hang-up 68 s into the call. No runner or page errors.
+
+| Cut | Heard, of the audio received | Kept |
+| --- | --- | --- |
+| By the repeated question, while the story played | 9717 ms of 13680 ms | `interrupted`: "Let me take you back, … There was a tribe called the Parisii, and they lived" |
+| By the second story request, in a silence between bursts | 2480 ms of 2480 ms | `interrupted`: "Paris is the capital of France." |
+| By the hang-up, in a silence between bursts | 3520 ms of 3520 ms | `interrupted`: "Alright, let me tell it properly, from the beginning." The call ended 0.34 s after the hang-up |
+
+Before the fix, the last two would have been lost. The first answer was heard to its end and kept
+whole. The network cost was $3.9e-9.
 
 ## Cost
 
