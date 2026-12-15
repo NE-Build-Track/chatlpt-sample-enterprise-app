@@ -270,6 +270,7 @@ class StreamingReply:
         calls = ToolCallAssembler()
         finish_reason: str | None = None
         usage: TokenUsage | None = None
+        refusal: str | None = None
         try:
             async for raw in self._stream:
                 for event in decoder.feed(raw):
@@ -278,6 +279,7 @@ class StreamingReply:
                     calls.feed(event)
                     finish_reason = _finish_reason(event) or finish_reason
                     usage = parse_usage(event.get("usage")) or usage
+                    refusal = _error_message(event) or refusal
         except JobFailed as exc:
             raise failure_from(exc) from exc
         for event in decoder.flush():
@@ -286,6 +288,14 @@ class StreamingReply:
             calls.feed(event)
             finish_reason = _finish_reason(event) or finish_reason
             usage = parse_usage(event.get("usage")) or usage
+            refusal = _error_message(event) or refusal
+        if refusal is not None:  # raised once the stream is read to its end, so the engine settles the job
+            job = self._stream.job
+            raise ReplyFailed(
+                f"the model refused the request: {refusal}",
+                payment_sent=any(attempt.payment_sent for attempt in job.attempts),
+                job_id=job.id,
+            )
         for call in calls.result():
             yield ReplyChunk(kind="tool_call", tool_call=call)
         if usage is not None:
@@ -364,6 +374,14 @@ def _finish_reason(event: dict[str, Any]) -> str | None:
         if isinstance(choice, dict) and choice.get("finish_reason"):
             return str(choice["finish_reason"])
     return None
+
+
+def _error_message(event: dict[str, Any]) -> str | None:
+    """The message of an error frame: how vLLM refuses a streamed request, under HTTP 200."""
+    error = event.get("error")
+    if not isinstance(error, dict):
+        return None
+    return str(error.get("message") or "no reason given")[:300]
 
 
 def failure_from(exc: JobFailed) -> ChatUnavailable | ReplyFailed:
