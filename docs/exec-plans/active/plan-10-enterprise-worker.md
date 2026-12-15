@@ -16,9 +16,10 @@ without seeing each other.
 
 1. Find out what the preview runs and whether a `c180610` worker can use it. Done.
 2. Start-up check: `CHATLPT_TENANT_ID` and `LPB_CLEARINGHOUSE_TENANT_ID` are the same tenant. Done.
-3. Two tenants at the clearinghouse, `chatlpt-a` and `chatlpt-b`, each with a $0.50 grant and its own key.
-4. `lpb payments check` with each key (free).
+3. Two tenants at the clearinghouse, `chatlpt-a` and `chatlpt-b`, each with a $0.50 grant and its own key. Done.
+4. `lpb payments check` with each key (free). Done.
 5. A live run for each tenant: one chat, one image, one short voice call. Paid, about $0.04 to $0.08 in all.
+   Chat uses `blueclaw/chat/qwen4-35b-a3b`: the preview's runner list has no `qwen3.8-27b`.
 6. Evidence, a section in [payment-stack](../../references/payment-stack.md) and a decision entry.
 
 ## Acceptance
@@ -39,6 +40,15 @@ renewal may be refused during one. No worker with a key has used the preview yet
 
 2026-12-14 — **Step 2 done.** `Application.from_settings` raises before it opens anything when the two
 tenants differ.
+
+2026-12-14 — **Steps 3 and 4 done: the preview serves a `c180610` worker.** Both tenants were onboarded on the
+clearinghouse's private listener, inside its container. `lpb payments check` passes for each: its grant, its
+usage, the signer's address and the runner list. Each key lists only its own tenant's grant and keys, the
+other tenant's key is 404, and the admin routes are not on the public address. B's key under A's tenant id
+fails the check, which says the key belongs to another tenant. No user is allotted yet, so isolation of
+allocations and usage is for the live run to show. The preview follows no escrow account, so the wallet
+report cannot say whether the signer's deposit covers a payment; `signer.ready` is true. The settings and
+keys are in `.local/plan-10/` (git-ignored).
 
 ## Decision log
 
