@@ -7,15 +7,17 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 
-from chatlpt.contracts import Conversation, Message, User, VoiceCall
+from chatlpt.contracts import Conversation, Message, UsageRecord, User, VoiceCall
 from chatlpt.errors import AccessDenied, Conflict, NotFound, ReplyFailed, VoiceRefused
+from chatlpt.services import voice as voice_service
 from chatlpt.services import voice_relay
 from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
-from chatlpt.services.voice import CLOSE_NOT_WAITING, CLOSE_REFUSED, VoicePolicy, VoiceService
+from chatlpt.services.voice import CLOSE_NORMAL, CLOSE_NOT_WAITING, CLOSE_REFUSED, VoicePolicy, VoiceService
 from chatlpt.services.voice_prompt import SEED_CHAR_BUDGET, VOICE_PROMPT, seeded_instructions
 from chatlpt.services.voice_relay import CLIENT_FRAME_LIMIT, IMAGE_FAILED, client_event
 from chatlpt.testing import (
@@ -54,8 +56,8 @@ def policy(**overrides: Any) -> VoicePolicy:
     return VoicePolicy(**(values | overrides))
 
 
-async def make_env(**overrides: Any) -> Env:
-    store, clock = MemoryStore(), FixedClock()
+async def make_env(store: MemoryStore | None = None, **overrides: Any) -> Env:
+    store, clock = store or MemoryStore(), FixedClock()
     backend, images = FakeVoiceBackend(), ScriptedImageBackend()
     conversations = ConversationService(store, clock)
     image_service = ImageService(
@@ -65,7 +67,6 @@ async def make_env(**overrides: Any) -> Env:
         backend,
         store,
         conversations,
-        store,
         store,
         StaticVoicePrices(),
         image_service,
@@ -220,7 +221,7 @@ async def test_an_interrupted_answer_keeps_what_was_heard(env: Env) -> None:
         client.say({"type": "chatlpt.hangup"})
 
     _, link, _ = await run_call(env, script)
-    assert {"type": "conversation.item.retrieve", "item_id": "a1"} in link.sent
+    assert "conversation.item.retrieve" in link.sent_types()
     [answer] = voice_messages(env)
     assert answer.content == "The capital of" and answer.finish_reason == "interrupted"
 
@@ -263,7 +264,7 @@ async def test_hanging_up_mid_answer_keeps_what_was_heard_before_the_call_ends(e
 
     call, link, _ = await run_call(env, script)
     assert call.ending == "hangup"
-    assert {"type": "conversation.item.retrieve", "item_id": "a1"} in link.sent
+    assert "conversation.item.retrieve" in link.sent_types()
     [answer] = voice_messages(env)
     assert answer.content == "Paris was founded" and answer.finish_reason == "interrupted"
 
@@ -571,6 +572,139 @@ async def test_hanging_up_while_the_session_opens_ends_the_call_once_it_is_open(
     await asyncio.wait_for(task, 5)
     assert (await hangup).ending == "hangup"
     assert env.backend.links[0].closes >= 1  # the session that did open is closed
+
+
+class YieldingStore(MemoryStore):
+    """A store that lets other tasks run around every read and write of a call, as a database does."""
+
+    async def get_call(self, call_id: UUID) -> VoiceCall | None:
+        await asyncio.sleep(0)
+        call = await super().get_call(call_id)
+        await asyncio.sleep(0)
+        return call
+
+    async def update_call(self, call: VoiceCall) -> None:
+        await asyncio.sleep(0)
+        await super().update_call(call)
+
+    async def end_call(self, call: VoiceCall, record: UsageRecord | None) -> None:
+        await asyncio.sleep(0)
+        await super().end_call(call, record)
+
+
+@pytest.mark.parametrize("ender", ["hangup", "expiry", "shutdown"])
+@pytest.mark.parametrize("head_start", range(16))
+async def test_a_call_ended_while_its_socket_connects_never_outlives_its_row(
+    ender: str, head_start: int
+) -> None:
+    """The socket arrives and something else ends the call, at every distance from each other: the call
+    either never opens a session, or its one session is closed and billed."""
+    env = await make_env(YieldingStore(), connect_timeout_s=0 if ender == "expiry" else 30)
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+
+    async def ends() -> None:
+        if ender == "hangup":
+            await env.voice.end(env.user, started.call.id)
+        elif ender == "shutdown":
+            await env.voice.drain()
+
+    async def connects() -> None:
+        await env.voice.connect(env.user, started.call.id, client)
+
+    first, second = (ends, connects) if head_start % 2 else (connects, ends)
+    tasks = [asyncio.create_task(first())]
+    for _ in range(head_start // 2):
+        await asyncio.sleep(0)
+    tasks.append(asyncio.create_task(second()))
+    await until(lambda: client.closed is not None or env.store.calls[started.call.id].state == "live")
+    if ender == "expiry" and client.closed is None:
+        client.say({"type": "chatlpt.hangup"})  # the socket won: the watchdog must leave the call alone
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
+
+    call = env.store.calls[started.call.id]
+    assert call.state == "ended" and client.closed is not None
+    assert len(env.backend.links) <= 1 and all(link.closes for link in env.backend.links)
+    assert [r.job_id for r in env.store.records.values()] == [link.session_id for link in env.backend.links]
+    assert call.session_id == (env.backend.links[0].session_id if env.backend.links else None)
+    if env.backend.links:
+        assert call.ending != "never_connected"
+
+
+async def test_hanging_up_before_the_session_opens_pays_for_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reading, release = asyncio.Event(), asyncio.Event()
+    list_messages = env.store.list_messages
+
+    async def slow_messages(conversation_id: UUID) -> list[Message]:
+        reading.set()
+        await release.wait()
+        return await list_messages(conversation_id)
+
+    monkeypatch.setattr(env.store, "list_messages", slow_messages)
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(reading.is_set)
+    hangup = asyncio.create_task(env.voice.end(env.user, started.call.id))
+    await asyncio.sleep(0.01)  # the hang-up is asked for before anything is paid
+    release.set()
+    await asyncio.wait_for(task, 5)
+    ended = await hangup
+    assert ended.ending == "hangup" and ended.session_id is None
+    assert env.backend.opened == []
+    assert client.closed == (CLOSE_NORMAL, "hangup")
+
+
+async def test_a_session_that_opens_after_shutdown_gave_up_on_it_is_closed(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opening, release = asyncio.Event(), asyncio.Event()
+    open_link = env.backend.open
+
+    async def slow_open(*args: Any, **kwargs: Any) -> FakeVoiceLink:
+        opening.set()
+        await release.wait()
+        return await open_link(*args, **kwargs)
+
+    monkeypatch.setattr(env.backend, "open", slow_open)
+    monkeypatch.setattr(voice_service, "DRAIN_S", 0.01)
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(opening.is_set)
+    await env.voice.drain()
+    assert env.store.calls[started.call.id].state == "ended"
+    release.set()
+    await asyncio.wait_for(task, 5)
+    call = env.store.calls[started.call.id]
+    assert call.state == "ended" and call.ending == "engine_stopped"  # not live again
+    assert env.backend.links[0].closes >= 1
+    assert client.of_type("chatlpt.live") == [] and client.closed is not None
+
+
+async def test_a_call_whose_ending_cannot_be_written_is_ended_and_billed_at_the_next_start(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        env.clock.advance(seconds=30)
+        client.say({"type": "chatlpt.hangup"})
+
+    async def fails(call: VoiceCall, record: UsageRecord | None) -> None:
+        raise RuntimeError("the disk is full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(env.store, "end_call", fails)
+        with pytest.raises(RuntimeError):
+            await run_call(env, script)
+    [call] = env.store.calls.values()
+    assert call.state == "live" and call.retail is None and env.store.records == {}  # neither, not one
+    assert env.backend.links[0].closes >= 1  # funding stopped all the same
+    assert await env.voice.reconcile() == 1
+    ended = env.store.calls[call.id]
+    [record] = env.store.records.values()
+    assert ended.state == "ended" and record.retail == ended.retail and record.job_id == ended.session_id
 
 
 async def test_the_wall_clock_cap_ends_a_silent_call() -> None:

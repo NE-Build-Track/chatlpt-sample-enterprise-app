@@ -9,19 +9,24 @@ A call has three steps, each its own request:
    their allocation, D31), the call goes ``live`` and the relay runs until an ending.
 3. **End** (``POST``, or the socket's own hangup): the relay stops; cleanup closes the session.
 
+A call is either **waiting** (no socket has claimed it: whoever ends it, ends its row) or **claimed** (only
+its own run ends it; everyone else asks that run to stop). The two are told apart under the call's lock, so
+a hang-up, the watchdog or a shutdown that meets an arriving socket never leaves a session behind.
+
 Every ending, whoever causes it, goes through ``_finish``: it closes the session (funding stops), records
-how the call ended and its live seconds, and writes the call's one retail ledger row, once.
+how the call ended and its live seconds, and writes the call's one retail ledger row with it, once.
 """
 
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable
+from collections.abc import AsyncIterator, Awaitable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import cast
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from chatlpt.contracts import (
     Money,
@@ -38,7 +43,6 @@ from chatlpt.protocols import (
     ClientSocket,
     Clock,
     ConversationStore,
-    UsageLedger,
     VoiceBackend,
     VoiceCallStore,
     VoiceLink,
@@ -78,7 +82,6 @@ class VoiceService:
         calls: VoiceCallStore,
         conversations: ConversationService,
         messages: ConversationStore,
-        ledger: UsageLedger,
         prices: VoicePriceSource,
         images: ImageService,
         clock: Clock,
@@ -89,7 +92,6 @@ class VoiceService:
         self._calls = calls
         self._conversations = conversations
         self._messages = messages
-        self._ledger = ledger
         self._prices = prices
         self._images = images
         self._clock = clock
@@ -100,7 +102,7 @@ class VoiceService:
         self._done: dict[UUID, asyncio.Event] = {}
         self._watchdogs: dict[UUID, asyncio.Task[None]] = {}
         self._user_locks: dict[UUID, asyncio.Lock] = {}
-        self._call_locks: dict[UUID, asyncio.Lock] = {}
+        self._call_locks: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()  # kept while used
 
     # who may call, and whether a call can start now
     def allowed(self, user: User) -> bool:
@@ -162,12 +164,11 @@ class VoiceService:
     # 2. the socket
     async def connect(self, user: User, call_id: UUID, client: ClientSocket) -> None:
         """Run one call over the browser's socket, to its end and cleanup. Never raises VoiceRefused."""
-        call = await self._owned(user, call_id)
-        if call.state != "starting" or call.id in self._claimed:
+        await self._owned(user, call_id)
+        call = await self._claim(call_id)
+        if call is None:
             await client.close(CLOSE_NOT_WAITING, "this call is not waiting for a socket")
             return
-        self._claimed.add(call.id)  # no await since the check: one socket wins
-        self._done[call.id] = asyncio.Event()
         if (watchdog := self._watchdogs.pop(call.id, None)) is not None:
             watchdog.cancel()
         try:
@@ -177,6 +178,15 @@ class VoiceService:
             self._stops.pop(call.id, None)
             self._claimed.discard(call.id)  # the row is ended now: a second socket is refused by its state
             self._done.pop(call.id).set()
+
+    async def _claim(self, call_id: UUID) -> VoiceCall | None:
+        """The call, from now on this socket's; None when it is not waiting for one."""
+        async with self._locked(call_id) as call:
+            if call.state != "starting" or call.id in self._claimed:
+                return None
+            self._claimed.add(call.id)
+            self._done[call.id] = asyncio.Event()
+            return call
 
     async def _run(self, user: User, call: VoiceCall, client: ClientSocket) -> None:
         """Open, relay, and always clean up: whatever fails or is cancelled, the call ends through
@@ -199,15 +209,21 @@ class VoiceService:
                 max_duration_s=limit,
                 tools=[GENERATE_IMAGE] if self._images.available else [],
             )
+            if (asked := self._stops.get(call.id)) is not None:  # hung up already: pay for nothing
+                ending, message, close_code = asked, None, CLOSE_NORMAL
+                return
             try:
                 link = await self._backend.open(user.id, call.id, setup)
             except VoiceRefused as refused:
                 ending, message = cast(VoiceEnding, refused.ending), str(refused)
                 return
-            call = call.model_copy(
-                update={"state": "live", "session_id": link.session_id, "live_at": self._clock.now()}
-            )
-            await self._calls.update_call(call)
+            if not await self._go_live(
+                call := call.model_copy(
+                    update={"state": "live", "session_id": link.session_id, "live_at": self._clock.now()}
+                )
+            ):
+                ending, message, close_code = "engine_stopped", None, CLOSE_NORMAL
+                return
             relay = VoiceRelay(
                 call, user, conversation, link, client, self._messages, self._images, self._clock
             )
@@ -237,6 +253,22 @@ class VoiceService:
             if relay is not None:
                 await relay.settle()
 
+    async def _go_live(self, call: VoiceCall) -> bool:
+        """Keep the call as live. False when a shutdown gave up waiting for it and ended its row."""
+        async with self._locked(call.id) as kept:
+            if kept.state == "ended":
+                _LOG.warning(
+                    "voice session opened after its call ended",
+                    extra={
+                        "event": "voice.opened_late",
+                        "call_id": str(call.id),
+                        "session_id": str(call.session_id),
+                    },
+                )
+                return False
+            await self._calls.update_call(call)
+            return True
+
     async def get(self, user: User, call_id: UUID) -> VoiceCall:
         return await self._owned(user, call_id)
 
@@ -246,13 +278,13 @@ class VoiceService:
         call = await self._owned(user, call_id)
         if call.state == "ended":
             return call
-        if call.id in self._claimed:
-            self._stop(call.id, "hangup")
-            if (done := self._done.get(call.id)) is not None:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(done.wait(), DRAIN_S)
-            return await self._owned(user, call_id)
-        return await self._finish(call.id, "hangup")
+        if (ended := await self._finish_waiting(call.id, "hangup")) is not None:
+            return ended
+        self._stop(call.id, "hangup")
+        if (done := self._done.get(call.id)) is not None:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(done.wait(), DRAIN_S)
+        return await self._owned(user, call_id)
 
     async def reconcile(self) -> int:
         """At startup: every call a previous process left unfinished is closed and ended as abandoned."""
@@ -268,12 +300,13 @@ class VoiceService:
         for watchdog in self._watchdogs.values():
             watchdog.cancel()
         self._watchdogs.clear()
-        for call_id in list(self._claimed):
-            self._stop(call_id, "engine_stopped")
+        for call in await self._calls.active_calls():
+            if await self._finish_waiting(call.id, "engine_stopped") is None:
+                self._stop(call.id, "engine_stopped")
         if waits := [e.wait() for e in self._done.values()]:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(asyncio.gather(*waits), DRAIN_S)
-        for call in await self._calls.active_calls():
+        for call in await self._calls.active_calls():  # what did not end in time
             await self._finish(call.id, "engine_stopped")
 
     # the one cleanup path
@@ -284,45 +317,54 @@ class VoiceService:
         link: VoiceLink | None = None,
         first_audio_ms: int | None = None,
     ) -> VoiceCall:
-        async with self._call_locks.setdefault(call_id, asyncio.Lock()):
+        """End a call for good: its own run's last step, or the last resort of a start or a shutdown."""
+        async with self._locked(call_id) as call:
+            return await self._end(call, ending, link, first_audio_ms)
+
+    async def _finish_waiting(self, call_id: UUID, ending: VoiceEnding) -> VoiceCall | None:
+        """End a call no socket has claimed. None, and nothing done, when one has."""
+        async with self._locked(call_id) as call:
+            return None if call_id in self._claimed else await self._end(call, ending)
+
+    @contextlib.asynccontextmanager
+    async def _locked(self, call_id: UUID) -> AsyncIterator[VoiceCall]:
+        """The call as it is now, its row and its claim held still until the block ends."""
+        lock = self._call_locks.setdefault(call_id, asyncio.Lock())
+        async with lock:
             call = await self._calls.get_call(call_id)
             if call is None:
                 raise NotFound("voice call not found")
-            if link is not None:
-                await _close_quietly(link.close(), call_id)  # idempotent: funding stops, the runner hangs up
-            if call.state == "ended":
-                return call
-            if link is None and call.session_id is not None and self._backend is not None:
-                # a session left by a restart; the engine may have ended it already
-                await _close_quietly(self._backend.close(call.user_id, call.session_id), call_id)
-            now = self._clock.now()
-            ended = call.model_copy(
-                update={"state": "ended", "ending": ending, "ended_at": now, "first_audio_ms": first_audio_ms}
-            )
-            if ended.session_id is not None:
-                table = self._prices.table()
-                amount = (Decimal(ended.seconds) * table.per_minute / 60).quantize(Decimal("0.000001"))
-                ended = ended.model_copy(update={"retail": Money(amount=amount, currency=table.currency)})
-            await self._calls.update_call(ended)
-            if ended.session_id is not None and ended.retail is not None:
-                await self._ledger.record(
-                    UsageRecord(
-                        message_id=ended.id,
-                        kind="voice",
-                        user_id=ended.user_id,
-                        conversation_id=ended.conversation_id,
-                        job_id=ended.session_id,  # a session's id is its job's: the network book (D29)
-                        usage=TokenUsage(prompt_tokens=0, completion_tokens=0),
-                        retail=ended.retail,
-                        created_at=now,
-                    )
-                )
-        self._call_locks.pop(call_id, None)
+            yield call
+
+    async def _end(
+        self,
+        call: VoiceCall,
+        ending: VoiceEnding,
+        link: VoiceLink | None = None,
+        first_audio_ms: int | None = None,
+    ) -> VoiceCall:
+        """Under the call's lock."""
+        if link is not None:
+            await _close_quietly(link.close(), call.id)  # idempotent: funding stops, the runner hangs up
+        if call.state == "ended":
+            return call
+        if link is None and call.session_id is not None and self._backend is not None:
+            # a session left by a restart; the engine may have ended it already
+            await _close_quietly(self._backend.close(call.user_id, call.session_id), call.id)
+        now = self._clock.now()
+        ended = call.model_copy(
+            update={"state": "ended", "ending": ending, "ended_at": now, "first_audio_ms": first_audio_ms}
+        )
+        if ended.session_id is not None:
+            table = self._prices.table()
+            amount = (Decimal(ended.seconds) * table.per_minute / 60).quantize(Decimal("0.000001"))
+            ended = ended.model_copy(update={"retail": Money(amount=amount, currency=table.currency)})
+        await self._calls.end_call(ended, _ledger_row(ended, now))
         _LOG.info(
             "voice call ended",
             extra={
                 "event": "voice.ended",
-                "call_id": str(call_id),
+                "call_id": str(call.id),
                 "session_id": None if ended.session_id is None else str(ended.session_id),
                 "ending": ending,
                 "seconds": ended.seconds,
@@ -341,8 +383,7 @@ class VoiceService:
     async def _expire(self, call_id: UUID) -> None:
         await asyncio.sleep(self._policy.connect_timeout_s)
         self._watchdogs.pop(call_id, None)
-        if call_id not in self._claimed:
-            await self._finish(call_id, "never_connected")
+        await self._finish_waiting(call_id, "never_connected")
 
     async def _owned(self, user: User, call_id: UUID) -> VoiceCall:
         call = await self._calls.get_call(call_id)
@@ -362,6 +403,22 @@ class VoiceService:
     @staticmethod
     def _started(call: VoiceCall) -> VoiceStarted:
         return VoiceStarted(call=call, socket_path=SOCKET_PATH.format(call_id=call.id))
+
+
+def _ledger_row(call: VoiceCall, now: datetime) -> UsageRecord | None:
+    """The retail book's entry for an ended call; a call that opened no session has none."""
+    if call.session_id is None or call.retail is None:
+        return None
+    return UsageRecord(
+        message_id=call.id,
+        kind="voice",
+        user_id=call.user_id,
+        conversation_id=call.conversation_id,
+        job_id=call.session_id,  # a session's id is its job's: the network book (D29)
+        usage=TokenUsage(prompt_tokens=0, completion_tokens=0),
+        retail=call.retail,
+        created_at=now,
+    )
 
 
 async def _close_quietly(closing: Awaitable[None], call_id: UUID) -> None:

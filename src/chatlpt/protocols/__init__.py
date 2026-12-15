@@ -314,6 +314,10 @@ class VoiceCallStore(Protocol):
 
     async def update_call(self, call: VoiceCall) -> None: ...
 
+    async def end_call(self, call: VoiceCall, record: UsageRecord | None) -> None:
+        """Keep an ended call and its retail ledger row, if it has one, together: both or neither."""
+        ...
+
     async def get_call(self, call_id: UUID) -> VoiceCall | None: ...
 
     async def active_calls(self, user_id: UUID | None = None) -> list[VoiceCall]: ...  # starting or live

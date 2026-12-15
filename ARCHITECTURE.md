@@ -141,9 +141,12 @@ Plan 09, D32. The browser never sees the runner, the engine session or the runne
    (its id derives from the call and the runner's item), keeps what was heard of an interrupted reply,
    and runs `generate_image` once per runner call id through `services/images.py`.
 5. The first ending wins: hangup, the browser leaving, the call's cap or the user's daily time, or the
-   engine's own ending. `_finish` closes the session (funding stops), records the ending and the live
-   seconds, and writes the call's retail ledger row, once. At startup, calls a crash left are closed and
-   ended `abandoned`; at shutdown, open calls end before the engine stops.
+   engine's own ending. `_finish` closes the session (funding stops) and keeps the ending, the live
+   seconds and the call's retail ledger row in one transaction, once. Only a call's own run ends it once
+   its socket has claimed it: a hang-up, the watchdog or a shutdown asks that run to stop, and ends the
+   row itself only while the call still waits for a socket. The call's lock tells the two apart. At
+   startup, calls a crash left are closed and ended `abandoned`; at shutdown, open calls end before the
+   engine stops.
 
 Class and sequence diagrams of all of this, with the builder-core classes on the other side of the
 boundary, are in [docs/design-docs/builder-core-in-chatlpt.md](docs/design-docs/builder-core-in-chatlpt.md).

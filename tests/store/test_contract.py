@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from chatlpt.contracts import (
     Conversation,
@@ -18,6 +19,7 @@ from chatlpt.contracts import (
 )
 from chatlpt.errors import Conflict
 from chatlpt.protocols import AppStore
+from chatlpt.store import SqlStore
 
 NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 
@@ -248,7 +250,9 @@ async def test_voice_calls_and_their_spoken_messages(app_store: AppStore) -> Non
             "retail": Money(amount=Decimal("0.042")),
         }
     )
-    await app_store.update_call(ended)
+    await app_store.update_call(call.model_copy(update={"state": "live"}))
+    assert [c.state for c in await app_store.active_calls(alice.id)] == ["live"]
+    await app_store.end_call(ended, None)
     assert await app_store.get_call(call.id) == ended
     assert await app_store.active_calls() == []
     assert await app_store.voice_seconds(alice.id, NOW - timedelta(hours=1)) == 42
@@ -269,3 +273,46 @@ async def test_voice_calls_and_their_spoken_messages(app_store: AppStore) -> Non
     assert (loaded.content, loaded.finish_reason) == ("The capital of", "interrupted")
     await app_store.delete_conversation(conversation.id)  # the call's row outlives it, as the ledger does
     assert await app_store.get_call(call.id) == ended
+
+
+async def test_a_call_ends_with_its_ledger_row_or_not_at_all(tmp_path: object) -> None:
+    from chatlpt.contracts import VoiceCall
+
+    store = await SqlStore.connect(f"sqlite+aiosqlite:///{tmp_path}/store.db")
+    try:
+        alice = user()
+        await store.create_user(alice, None)
+        call = VoiceCall(
+            id=uuid4(),
+            user_id=alice.id,
+            conversation_id=uuid4(),
+            state="live",
+            session_id=uuid4(),
+            max_duration_s=120,
+            voice="af_heart",
+            created_at=NOW,
+            live_at=NOW,
+        )
+        await store.add_call(call)
+        retail = Money(amount=Decimal("0.042"))
+        ended = call.model_copy(update={"state": "ended", "ended_at": NOW, "retail": retail})
+        row = UsageRecord(
+            message_id=call.id,
+            kind="voice",
+            user_id=alice.id,
+            conversation_id=call.conversation_id,
+            job_id=call.session_id,
+            usage=TokenUsage(prompt_tokens=0, completion_tokens=0),
+            retail=retail,
+            created_at=NOW,
+        )
+        taken = row.model_copy(update={"message_id": uuid4()})
+        await store.record(taken)
+        with pytest.raises(IntegrityError):  # the ledger refuses the row
+            await store.end_call(ended, taken)
+        assert await store.get_call(call.id) == call
+        await store.end_call(ended, row)
+        assert await store.get_call(call.id) == ended
+        assert (await store.conversation_totals(call.conversation_id)).voice_calls == 2
+    finally:
+        await store.close()
