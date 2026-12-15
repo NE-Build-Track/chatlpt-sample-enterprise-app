@@ -93,6 +93,18 @@ The migration set no row aside. Both tenants' grants, allocations and usage read
 not the other tenant's (404). No paid job has run since. The signer is unchanged, so the voice renewal risk
 of step 1 stands.
 
+2026-12-15 — **The production clearinghouse now runs `v0.3.0rc3` too; the production engine does not.** The
+clearinghouse went from a 25 November build to `c180610` (Deploy run 49498049764, Railway deployment
+`6d585837`, replacing `91e3b9c1`), after the backup "before v0.3.0rc3 (production clearinghouse, revision
+0016)", `2cb2f79c`. Its database went from 0016 to 0022 with the same rows; it held no usage or cost rows to
+set aside. It answered all 75 checks made during the rollout, and `lpb payments check` reads the same as before.
+Its one regular caller stopped on 4 December, so these checks, not live traffic, are the evidence.
+The production `engine` is a different case: it is not a worker but a `both` engine on Batteries, at revision
+0013, with 416 jobs stored and none in its log since 24 November. `v0.3.0rc3` refuses its settings until
+`LPB_JWT_TENANT_ID` (`default`, the old default) and `LPB_BATTERIES_GRANTS_TOKEN` (the old
+`LPB_BATTERIES_OPERATOR_TOKEN`) are set. With both, its real settings load. The migration from 0013 was tried on
+a nearly empty database only. It is untouched, and waits for a decision. ChatLPT uses neither production service.
+
 ## Decision log
 
 2026-12-14 — An allotment refused as `AlreadyAllotted` stays "pays as it is" in the worker role too. The
