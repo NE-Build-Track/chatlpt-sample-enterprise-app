@@ -51,7 +51,7 @@ async def test_conversation_lifecycle_and_sse_reply(
         frames = (await stream.aread()).decode().strip().split("\n\n")
     events = [json.loads(frame.split("\ndata: ", 1)[1]) for frame in frames]
     assert [e["type"] for e in events] == ["start", "content", "done"]
-    # 12 prompt × $0.50/M + 6 completion × $3.00/M = $0.000024
+    # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
     assert events[-1]["message"]["retail"]["amount"] == "0.000024"
     assert events[-1]["message"]["wholesale"]["status"] == "pending"
     detail = await client.get(f"/api/conversations/{conversation_id}")

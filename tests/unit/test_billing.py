@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from chatlpt.contracts import TokenUsage
 from chatlpt.services.billing import BillingService
-from chatlpt.testing import StaticImagePrices, StaticPrices, StaticVoicePrices
+from chatlpt.testing import StaticPrices
 
 
 def test_retail_prices_input_and_output_separately() -> None:
@@ -40,7 +40,7 @@ def test_thinking_rate_applies_when_listed_and_reasoning_ran() -> None:
 
 
 def test_a_short_reply_costs_what_its_tokens_cost() -> None:
-    """The 54-in, 8-out reply of 15 December cost its tokens: (54 × $0.50 + 8 × $3.00) / 1M."""
+    """The 54-in, 8-out reply of 15 December cost its tokens: (54 * $0.50 + 8 * $3.00) / 1M."""
     billing = BillingService(StaticPrices())
     usage = TokenUsage(prompt_tokens=54, completion_tokens=8)
     assert billing.retail(usage, thinking=False).amount == Decimal("0.000051")

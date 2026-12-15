@@ -143,7 +143,11 @@ async def test_a_runner_the_engine_never_pays_is_kept() -> None:
     none = chat("https://none.example").model_copy(update={"price_info": None})
     discovery = filtered(Listed(free, unpriced, none), frozenset())
     runners = await discovery.fetch()
-    assert sorted(r.url.split("/")[2] for r in runners) == ["free.example", "none.example", "unpriced.example"]
+    assert sorted(r.url.split("/")[2] for r in runners) == [
+        "free.example",
+        "none.example",
+        "unpriced.example",
+    ]
 
 
 async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
