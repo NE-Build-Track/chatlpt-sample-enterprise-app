@@ -81,8 +81,7 @@ app `chat`, a fixed $0.00012 per reply, at most four at once. The voice agent us
 Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT both passed
 ([orchestrators](../../references/orchestrators.md)). Then one paid reply
 for each tenant worked, for $0.00024 in all ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)),
-which finishes step 5. Open, for the owner: the retail price. ChatLPT still charges this model at Qwen3.8-27B's
-list price per million tokens, which came to $0.000051 for a reply that cost $0.00012.
+which finishes step 5.
 
 ## Decision log
 
@@ -90,3 +89,8 @@ list price per million tokens, which came to $0.000051 for a reply that cost $0.
 engine raises it only for an actor in its own store, whose key it holds. An allocation made elsewhere comes
 back from the clearinghouse as a 409 `ProviderError`, which was already `ChatUnavailable`; a test now pins
 that.
+
+2026-12-15 — **Users stay charged per token** (the owner's decision). The rule against per-token billing is about
+what ChatLPT pays the network (D33), not what it charges its users (D4). The two are separate: a reply on `chat`
+costs a fixed $0.00012, and the user pays by tokens at Qwen3.8-27B's list price. Only a very short reply is
+charged less than it cost: with the 54 prompt tokens of the paid test, one under 31 output tokens.
