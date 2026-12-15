@@ -1,5 +1,7 @@
 # Approved orchestrators (D8)
 
+Approval is by host. A runner priced per token is never used, on any host (D33).
+
 | Orchestrator | Chat app observed | Certificate (system trust store, 26 October) |
 | --- | --- | --- |
 | `https://orch-us-central.xodeapp.xyz:18935` | yes (2026-10-14; before the SDK enforced TLS) | self-signed: left out by discovery |

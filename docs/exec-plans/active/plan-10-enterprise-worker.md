@@ -18,10 +18,9 @@ without seeing each other.
 2. Start-up check: `CHATLPT_TENANT_ID` and `LPB_CLEARINGHOUSE_TENANT_ID` are the same tenant. Done.
 3. Two tenants at the clearinghouse, `chatlpt-a` and `chatlpt-b`, each with a $0.50 grant and its own key. Done.
 4. `lpb payments check` with each key (free). Done.
-5. A live run for each tenant: one chat, one image, one short voice call. Paid, about $0.04 to $0.08 in all.
-   Chat uses `anlivepeer/chat/gemma4-26b` ($0.00012 a request): the preview's runner list has no
-   `qwen3.8-27b`, and `qwen4-35b-a3b` is priced per token (D33).
-6. Evidence, a section in [payment-stack](../../references/payment-stack.md) and a decision entry.
+5. A live run for each tenant: one chat, one image, one short voice call. Voice and images done ($0.0799).
+   **Chat is open:** no text runner on the preview's list can be paid by its wallet.
+6. Evidence, a section in [payment-stack](../../references/payment-stack.md) and a decision entry. Done.
 
 ## Acceptance
 
@@ -50,6 +49,13 @@ fails the check, which says the key belongs to another tenant. No user is allott
 allocations and usage is for the live run to show. The preview follows no escrow account, so the wallet
 report cannot say whether the signer's deposit covers a payment; `signer.ready` is true. The settings and
 keys are in `.local/plan-10/` (git-ignored).
+
+2026-12-14 — **Step 5 done for voice and images, step 6 done.** Each tenant had a spoken answer and a
+picture, usage matches the jobs to the last digit, neither key sees the other's actor or usage, and a
+restart moved no money ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md)). Chat has not
+run on either tenant: `qwen4-35b-a3b` is priced per token and now excluded (D33), and the one other text
+model, `anlivepeer/chat/gemma4-26b`, refuses the preview's wallet before payment. A text model on an
+approved host, priced per request or per second, would close it.
 
 ## Decision log
 
