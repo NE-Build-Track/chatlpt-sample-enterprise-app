@@ -219,3 +219,36 @@ export const ConnectStatus = z.object({
   account: z.object({ email: z.string().nullable() }).nullable(),
 });
 export type ConnectStatus = z.infer<typeof ConnectStatus>;
+
+// A user's own work in every mode (D44). Modes are the engine's: "async" is drawn in the background, "session" is a call.
+export const Job = z.object({
+  id: z.string(),
+  kind: z.enum(["chat", "image", "voice"]),
+  mode: z.enum(["immediate", "async", "session"]),
+  state: z.enum(["queued", "running", "succeeded", "failed", "uncertain", "cancelled"]),
+  title: z.string(),
+  conversation_id: z.string().nullable(),
+  job_id: z.string().nullable(),
+  retail: Money.nullable(),
+  created_at: z.string(),
+  ended_at: z.string().nullable(),
+});
+export type Job = z.infer<typeof Job>;
+
+export const JobPage = z.object({ jobs: z.array(Job), next: z.string().nullable() });
+
+export const JobDetail = Job.extend({
+  started_at: z.string().nullable(),
+  text: z.string().nullable(),
+  picture: z.string().nullable(),
+  unavailable: z.string().nullable(),
+  problem: z.object({ title: z.string(), what: z.string(), next_step: z.string() }).nullable(),
+  usage: TokenUsage.nullable(),
+  seconds: z.number().nullable(),
+  ending: VoiceEnding.nullable(),
+  price: Money.nullable(),
+  can_cancel: z.boolean(),
+});
+export type JobDetail = z.infer<typeof JobDetail>;
+
+export const PictureOffer = z.object({ available: z.boolean(), reason: z.string().nullable(), price: Money });

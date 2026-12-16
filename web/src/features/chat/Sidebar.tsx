@@ -1,6 +1,6 @@
 import { Link, NavLink, useNavigate, useParams } from "react-router";
 import { useState } from "react";
-import { BarChart3, History, LogOut, MoreHorizontal, Pencil, Plug, Plus, Shield, Trash2 } from "lucide-react";
+import { BarChart3, History, ListChecks, LogOut, MoreHorizontal, Pencil, Plug, Plus, Shield, Trash2 } from "lucide-react";
 import { useMe, useLogout } from "@/api/auth";
 import { useConnectStatus } from "@/api/connect";
 import { useConversations, useDeleteConversation, useRenameConversation } from "@/api/conversations";
@@ -121,6 +121,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
             <div className="px-2 py-1.5 text-xs text-muted-foreground truncate">{me.data?.email}</div>
+            <DropdownMenuItem asChild>
+              <Link to="/jobs" onClick={onNavigate}>
+                <ListChecks className="size-4" /> Jobs
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setUsageOpen(true)}>
               <BarChart3 className="size-4" /> Usage
             </DropdownMenuItem>
