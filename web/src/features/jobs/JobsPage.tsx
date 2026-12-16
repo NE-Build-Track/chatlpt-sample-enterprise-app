@@ -30,22 +30,23 @@ export function JobsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Job</TableHead>
-              <TableHead>How</TableHead>
+              <TableHead className="hidden sm:table-cell">How</TableHead>
               <TableHead>State</TableHead>
-              <TableHead>Asked</TableHead>
+              <TableHead className="hidden sm:table-cell">Asked</TableHead>
               <TableHead className="text-right">Cost</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((job) => (
               <TableRow key={job.id}>
-                <TableCell className="max-w-64">
+                {/* a phone has no room for five columns: it keeps the state and the cost */}
+                <TableCell className="max-w-36 sm:max-w-64">
                   <Link to={`/jobs/${job.id}`} className="block truncate font-medium hover:underline" title={job.title}>{job.title}</Link>
                   <span className="text-xs text-muted-foreground">{kindOf(job)}</span>
                 </TableCell>
-                <TableCell>{MODES[job.mode]}</TableCell>
+                <TableCell className="hidden sm:table-cell">{MODES[job.mode]}</TableCell>
                 <TableCell><StateBadge job={job} /></TableCell>
-                <TableCell>{when(job.created_at)}</TableCell>
+                <TableCell className="hidden sm:table-cell">{when(job.created_at)}</TableCell>
                 <TableCell className="text-right tabular-nums">{costOf(job)}</TableCell>
               </TableRow>
             ))}

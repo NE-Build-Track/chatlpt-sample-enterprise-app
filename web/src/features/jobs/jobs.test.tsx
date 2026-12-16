@@ -43,7 +43,7 @@ function open(path: string, answer: (path: string, init?: RequestInit) => Respon
 describe("what a job cost the user", () => {
   it("is never $0 while it is not known", () => {
     expect(costOf(waiting)).toBe("Pending");
-    expect(costLine(waiting)).toBe("Pending: $0.0050000 if the picture arrives");
+    expect(costLine(waiting)).toBe("Pending: $0.005 if the picture arrives");
     expect(costLine(job({ state: "running", mode: "session", retail: null }))).toBe("Pending until it ends");
   });
   it("is nothing for work that gave nothing, with the reason", () => {
@@ -52,7 +52,7 @@ describe("what a job cost the user", () => {
     expect(costLine(job({ kind: "chat", mode: "immediate", retail: null }))).toMatch(/no usage was reported/);
     expect(costLine(job({ state: "uncertain", kind: "voice", retail: usd("0") }))).toMatch(/^Not charged/);
   });
-  it("is the price once it arrived", () => expect(costLine(job())).toBe("$0.0050000"));
+  it("is the price once it arrived", () => expect(costLine(job())).toBe("$0.005"));
 });
 
 describe("the jobs page", () => {
@@ -96,7 +96,7 @@ describe("a job's own page", () => {
   it("reads the stored picture back from the id alone", async () => {
     open("/jobs/j1", () => Response.json(job({ picture: "/api/jobs/j1/picture" })));
     expect(await screen.findByRole("img", { name: "a red fox" })).toHaveAttribute("src", "/api/jobs/j1/picture");
-    expect(screen.getByText("$0.0050000")).toBeInTheDocument();
+    expect(screen.getByText("$0.005")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 
