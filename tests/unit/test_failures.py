@@ -31,6 +31,13 @@ def test_a_known_failure_is_told_in_our_words_and_not_the_engines() -> None:
     assert "admin" in admin.next_step and "402" not in admin.what
 
 
+@pytest.mark.parametrize("category", ["capacity", "payment"])
+def test_work_that_may_have_run_is_not_said_to_have_been_refused(category: str) -> None:
+    told = explain(JobFailure(category=category, recovery="check", message="the signer gave no answer"))
+    assert told.title == "It is not clear whether it ran" and told.what.startswith("It may have run")
+    assert explain(JobFailure(category="reporting", recovery="check")).title == "The result was lost"
+
+
 @pytest.mark.parametrize(
     ("category", "recovery", "title", "next_step"),
     [

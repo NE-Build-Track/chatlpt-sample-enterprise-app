@@ -28,12 +28,17 @@ _NEXT = {
     "admin": ("It needs an admin of your company.", "Tell your admin, then ask again."),
     "final": ("It ran, or was given up, without a result.", "You can ask again."),
 }
+# A payment nobody answered for, or a refusal after an attempt that may have run: "It could not be paid for"
+# and "Nothing was free to run it" would contradict the line below them.
+_UNSURE = "It is not clear whether it ran"
 _ADDRESS = re.compile(r"https?://\S+")
 
 
 def explain(failure: JobFailure) -> JobProblem:
     title = _ABOUT.get(failure.category or "")
     known = _NEXT.get(failure.recovery or "")
+    if failure.recovery == "check" and failure.category in ("capacity", "payment"):
+        title = _UNSURE
     what, next_step = known or ("", "Ask again, or tell an admin if it keeps happening.")
     if title is None or known is None:
         said = _ADDRESS.sub("a network address", failure.message).strip()  # never a runner's address
