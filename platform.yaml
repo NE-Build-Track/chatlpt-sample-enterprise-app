@@ -1,0 +1,6 @@
+# How the Hickory platform (platformctl) builds and runs ChatLPT as an enterprise worker. Previews only: they
+# run one replica. ChatLPT is one process on SQLite, and production here starts at two replicas with no disk.
+context: .
+dockerfile: deploy/Dockerfile
+port: 3050
+health: /healthz

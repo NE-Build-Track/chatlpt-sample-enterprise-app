@@ -48,6 +48,8 @@ allocation of `CHATLPT_USER_ALLOTMENT_USD` from the grant, in process, as the te
 (`adapters/engine_actors.py`); the engine stores the allocation's key under `LPB_SECRET_KEY`, and the
 signer enforces each user's own spend. Top up the grant with `clearinghouse grant fund` when it runs low:
 an allotment beyond what the grant has left is refused, and that user cannot pay.
+Changing `CHATLPT_USER_ALLOTMENT_USD` applies to people who have not paid for anything yet: everyone else
+keeps the allocation they were given, and needs a top-up to get more (T10).
 
 The app reads `CHATLPT_TENANT_ID`, `LPB_SIGNER_URL=http://clearinghouse:8937`,
 `LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN` (the engine credential, which may
@@ -76,9 +78,16 @@ settings are the "enterprise worker" block at the end of `deploy/.env.example`:
 - No `LPB_BATTERIES_*`: the worker refuses them. Runners come from the clearinghouse's own list unless
   `LPB_DISCOVERY_URL` is set, and ChatLPT's filter (D8, D33) applies to it as it does anywhere.
 
-Run a worker with `uv run chatlpt serve`. `deploy/compose.yaml` is not set up for one: it sets
-`LPB_DISCOVERY_URL` to its own discovery service, which wins over `.env`, and starts a clearinghouse and a
-signer the worker would not use.
+Run a worker with `uv run chatlpt serve`, or run the image (`deploy/Dockerfile`) with the same settings and a
+volume on `/data`. `deploy/compose.yaml` is not set up for one: it sets `LPB_DISCOVERY_URL` to its own
+discovery service, which wins over `.env`, and starts a clearinghouse and a signer the worker would not use.
+
+`platform.yaml` deploys the image as a preview on the Hickory platform, for testing. A preview has no disk,
+so every deploy or restart starts empty: accounts, conversations, pictures and the users' payment keys are
+gone. What those users had left stays allotted to them until their allocations are revoked at the
+clearinghouse, which returns it to the grant, so set `CHATLPT_USER_ALLOTMENT_USD` low there. Not for
+production, which starts at two replicas. Leave MCP off there: try it on your own machine, with the local
+Keycloak in `deploy/keycloak/` ([Use from MCP apps](../RELIABILITY.md#use-from-mcp-apps)).
 
 `uv run lpb payments check` tests the grant, the usage, the signer and the runner list for free; run it
 before the first start. Users are allotted from the tenant's grant as above. A user already allotted by
