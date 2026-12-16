@@ -86,6 +86,43 @@ claude mcp add --transport http --client-id claude-code --callback-port 33418 ch
 claude mcp login chatlpt
 ```
 
+### On the Hickory preview
+
+The preview does not run `deploy/keycloak/`. It uses the Keycloak already at
+`https://issuer.eliteencoder.net/realms/livepeer` (the host root answers 403; the realm is the issuer).
+That realm sends RFC 9068 access tokens, keeps one subject per person across clients, and already has the
+scopes `openid`, `email`, `discover`, `jobs.run`, `jobs.read` and `costs.read`. Plan 11 is on `main`, so
+build the preview from there. These settings turn its endpoint on for the preview. They are not in
+`platform.yaml`.
+
+`platformctl variables set` replaces the whole public map, so the object has to keep every variable the
+preview already has. Add these, with `CHATLPT_PUBLIC_BASE_URL` already set to the preview's own https
+address:
+
+| Setting | Preview value |
+| --- | --- |
+| `CHATLPT_MCP_ENABLED` | `true` |
+| `CHATLPT_ISSUER_CLIENT_ID` | the confidential client below |
+| `LPB_AUTH` | `jwt` |
+| `LPB_JWT_ISSUER` | `https://issuer.eliteencoder.net/realms/livepeer` |
+| `LPB_JWT_AUDIENCE` | the preview's origin, with no path. Not `https://app.eliteencoder.net`, and not the MCP address |
+| `LPB_MCP_RESOURCE` | `CHATLPT_PUBLIC_BASE_URL` + `/mcp` |
+
+`CHATLPT_ISSUER_CLIENT_SECRET` and `LPB_JWT_TENANT_ID` are secrets (`platformctl secret set`). The tenant
+id is the same value as `CHATLPT_TENANT_ID`. Do not set `LPB_JWT_ALLOW_HTTP`.
+
+In the `livepeer` realm, add two clients and leave each subject's type public (a pairwise subject is a
+different person in each client, so the Connect page link never matches):
+
+1. ChatLPT's confidential client. Callback `CHATLPT_PUBLIC_BASE_URL` + `/api/connect/callback`. Scopes
+   `openid` and `email`.
+2. A public client for the MCP app, PKCE, audience mapper set to `LPB_MCP_RESOURCE` only, scopes
+   `discover`, `jobs.run`, `jobs.read` and `costs.read`.
+
+Turn the flag on only after both clients exist. A half-configured endpoint refuses to start, and the
+preview then fails its health check. A redeploy still wipes the connected-account rows with the rest of
+SQLite, so each person connects again afterwards.
+
 ## Health
 
 - `GET /healthz`: the process is up.
