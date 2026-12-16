@@ -207,6 +207,11 @@ async def proved(idp: StubIssuer, claims: dict[str, Any], **client: Any) -> Issu
     return await accounts.exchange(REDIRECT, idp.sign_in(url, claims)["code"], "v" * 48)
 
 
+async def test_the_issuer_is_asked_for_the_persons_name(idp: StubIssuer) -> None:
+    accounts = IssuerAccounts(idp.url, "chatlpt", "its-secret", allow_http=True)
+    assert "scope=openid+email+profile" in await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
+
+
 async def test_the_id_token_says_who_the_person_is(idp: StubIssuer) -> None:
     ann = await proved(idp, {"sub": "ann-7", "email": "ann@corp.example", "name": "Ann"})
     assert ann == IssuerIdentity(

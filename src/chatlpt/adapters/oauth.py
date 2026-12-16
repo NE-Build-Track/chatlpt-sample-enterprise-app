@@ -149,7 +149,7 @@ class GitHubProvider(_Provider):
 
 class _IssuerFlow(_CodeFlow):
     name = "issuer"
-    scope = "openid email"
+    scope = "openid email profile"  # profile: most issuers send the name only when it is asked for
 
     def __init__(self, *args: Any, auth_url: str, token_url: str, keys_url: str, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

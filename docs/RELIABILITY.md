@@ -86,7 +86,7 @@ tried. Microsoft Entra ID does not: its `sub` differs for each application.
 | `CHATLPT_ISSUER_CLIENT_ID`, `CHATLPT_ISSUER_CLIENT_SECRET` | ChatLPT's own client at the issuer |
 
 At the issuer, register two clients: ChatLPT's, confidential, with the callback the app logs at start
-(`mcp.redirect`, for example `https://chat.example.com/api/connect/callback`) and the scopes `openid email`; and
+(`mcp.redirect`, for example `https://chat.example.com/api/connect/callback`) and the scopes `openid email profile`; and
 one for the MCP app, whose tokens carry the MCP address as audience and the scopes `discover`, `jobs.run`,
 `jobs.read` and `costs.read`. With a setting missing or not matching, the app does not start and names it.
 

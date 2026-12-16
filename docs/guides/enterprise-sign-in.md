@@ -161,7 +161,8 @@ Any OpenID Connect issuer that does all of this should work. Only Keycloak has b
   with an `authorization_endpoint`, a `token_endpoint` and a `jwks_uri`, all `https`.
 - **A confidential client for ChatLPT**, with a secret, the authorization code flow with PKCE (S256), and the
   callback registered exactly (`<CHATLPT_PUBLIC_BASE_URL>/api/auth/company/callback`; with MCP, also
-  `/api/connect/callback`). ChatLPT asks for the scopes `openid email`. It sends the secret by HTTP Basic.
+  `/api/connect/callback`). ChatLPT asks for the scopes `openid email profile`,
+  so the client must be allowed all three. It sends the secret by HTTP Basic.
   No password grant is needed, and none should be on.
 - **An ID token** from the token endpoint, signed with an asymmetric key in `LPB_JWT_ALGORITHMS`, with `iss`,
   `aud` (ChatLPT's client id), `sub`, `exp`, `iat` and the `nonce` it was sent. `name`, `preferred_username`
