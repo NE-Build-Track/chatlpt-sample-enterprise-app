@@ -22,8 +22,9 @@ from livepeer_builder import Job as EngineOwnJob
 from livepeer_builder import NotFound as EngineNotFound
 
 from chatlpt.adapters.engine_actors import EngineActors
+from chatlpt.adapters.engine_failures import job_failure
 from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages, picture_from, refused_input
-from chatlpt.contracts import EngineJob, JobFailure, JobState
+from chatlpt.contracts import EngineJob, JobState
 from chatlpt.errors import ChatUnavailable, Conflict, NotFound, ReplyFailed
 from chatlpt.protocols import ImageResult
 
@@ -94,17 +95,15 @@ class EnginePictureJobs:
             raise NotFound(f"job {job_id} not found") from exc
 
     def _job(self, job: EngineOwnJob) -> EngineJob:
-        failure = job.failure
+        failure = job_failure(job)
         state: JobState = job.state
-        if failure is not None and failure.reason == "cancelled":
+        if job.failure is not None and job.failure.reason == "cancelled":
             state, failure = "cancelled", None  # its owner's wish, not a failure
         return EngineJob(
             id=job.id,
             state=state,
             started_at=job.started_at,
             ended_at=job.completed_at,
-            failure=None
-            if failure is None
-            else JobFailure(category=job.category, recovery=job.recovery, message=failure.message),
+            failure=failure,
             ask_again=self._images.refuses_at_first and refused_input(job),
         )

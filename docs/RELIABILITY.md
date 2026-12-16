@@ -138,6 +138,9 @@ Log events: `background.asked`, `background.waiting` (the engine could not take 
 `background.asked_again`, `background.ended`, and `background.settle_failed` (ChatLPT's own failure, such as a full
 disk; tried again every 30 seconds until it works).
 
+A stop: compose gives ChatLPT 90 seconds (`stop_grace_period`), as the engine waits up to 30 for a picture being drawn
+and as long again for open replies. Give any other host at least as long. Work still running then is cut off, as above.
+
 ## Failure modes a user can see
 
 | What happened | What the UI says |
@@ -148,6 +151,7 @@ disk; tried again every 30 seconds until it works).
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
 | ChatLPT stops while a reply is being written, and cannot finish it | At the next start the reply is marked uncertain and is not charged (`chat.cut_off`). |
 | A background picture fails | Its page says what it was about, what that means and what to do, from the engine's `category` and `recovery`. It is not charged. |
+| The orchestrator would not be paid ("quote cannot be paid within ticket EV and funding limits") | "It could not be paid for", and to tell an admin. Nothing was paid or charged, and it is not asked again. Check the payer's deposit and reserve, and ask the orchestrator's operator about its ticket limits. |
 | A background picture's result is gone | "The result was lost." It is not charged; what the network charged counts as network spend on the admin page. |
 | Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
 | Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |

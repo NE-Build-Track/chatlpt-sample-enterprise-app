@@ -26,7 +26,7 @@ from livepeer_builder import (
 )
 
 from chatlpt.adapters.engine_actors import EngineActors
-from chatlpt.adapters.engine_failures import failure_from
+from chatlpt.adapters.engine_failures import failure_from, unpayable
 from chatlpt.adapters.envelope import read_envelope
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
@@ -240,4 +240,8 @@ def _refused_input(exc: ReplyFailed) -> bool:
 
 
 def refused_input(job: Job) -> bool:
-    return job.failure is not None and job.failure.status_code == 400 and job.recovery == "fix_request"
+    if job.failure is None or unpayable(
+        job
+    ):  # the runner never saw a job its orchestrator would not be paid for
+        return False
+    return job.failure.status_code == 400 and job.recovery == "fix_request"
