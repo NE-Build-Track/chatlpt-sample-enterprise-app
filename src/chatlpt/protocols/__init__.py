@@ -69,7 +69,8 @@ class OAuthProvider(Protocol):
 
 
 class IssuerAccounts(Protocol):
-    """The issuer of MCP's access tokens: proves which account there belongs to a signed-in person (D39)."""
+    """The company's issuer: proves which account there a person holds, to connect it (D39) or to sign in
+    with it (D43)."""
 
     issuer: str
 
@@ -78,12 +79,17 @@ class IssuerAccounts(Protocol):
         ...
 
     async def exchange(self, redirect_uri: str, code: str, code_verifier: str) -> IssuerIdentity:
-        """Trade the code for the account it proves. Raises NotAuthenticated."""
+        """Trade the code for the account it proves. Raises NotAuthenticated, and WrongTenant for an
+        account of another tenant."""
         ...
 
 
 class IssuerLinkStore(Protocol):
     """Which company account is which user (D39): one account to one user, at each issuer."""
+
+    async def create_company_user(self, user: User, identity: IssuerIdentity) -> None:
+        """The user and their link, both or neither. Raises Conflict when the account is already a user's."""
+        ...
 
     async def link_issuer(self, user_id: UUID, identity: IssuerIdentity) -> None:
         """Replaces the user's earlier account at this issuer, and any other user's link to this account."""

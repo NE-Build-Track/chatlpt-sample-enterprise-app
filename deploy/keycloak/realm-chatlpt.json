@@ -77,6 +77,42 @@
             "access.token.claim": "true",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tenant",
+      "description": "Whose company the person is of (LPB_JWT_TENANT_CLAIM)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "tenant",
+            "claim.name": "tenant",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
         }
       ]
     },
@@ -95,7 +131,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.custom.audience": "http://localhost:3050/mcp",
+            "included.custom.audience": "${CHATLPT_PUBLIC_BASE_URL}/mcp",
             "access.token.claim": "true",
             "id.token.claim": "false",
             "introspection.token.claim": "true"
@@ -217,7 +253,8 @@
       "defaultClientScopes": [
         "basic",
         "profile",
-        "mcp-audience"
+        "mcp-audience",
+        "tenant"
       ],
       "optionalClientScopes": [
         "discover",
@@ -247,7 +284,7 @@
     {
       "clientId": "chatlpt",
       "name": "ChatLPT",
-      "description": "ChatLPT's own client: the Connect page proves with it whose company account this is",
+      "description": "ChatLPT's own client: a person signs in to the website with it, and the Connect page proves with it whose company account this is",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -260,7 +297,8 @@
       "fullScopeAllowed": false,
       "consentRequired": false,
       "redirectUris": [
-        "http://localhost:3050/api/connect/callback"
+        "${CHATLPT_PUBLIC_BASE_URL}/api/auth/company/callback",
+        "${CHATLPT_PUBLIC_BASE_URL}/api/connect/callback"
       ],
       "webOrigins": [],
       "attributes": {
@@ -268,10 +306,12 @@
         "oauth2.device.authorization.grant.enabled": "false"
       },
       "defaultClientScopes": [
-        "basic"
+        "basic",
+        "tenant"
       ],
       "optionalClientScopes": [
-        "email"
+        "email",
+        "profile"
       ]
     }
   ],
@@ -294,7 +334,12 @@
       "realmRoles": [
         "member",
         "offline_access"
-      ]
+      ],
+      "attributes": {
+        "tenant": [
+          "${CHATLPT_TENANT_ID}"
+        ]
+      }
     },
     {
       "id": "14a5c7ce-7de4-44a0-a1fd-b5855d63116f",
@@ -314,7 +359,49 @@
       "realmRoles": [
         "member",
         "offline_access"
-      ]
+      ],
+      "attributes": {
+        "tenant": [
+          "${CHATLPT_TENANT_ID}"
+        ]
+      }
+    },
+    {
+      "id": "b8a5f1de-5a0e-4f0e-9c0c-6f0b7a3f2d41",
+      "username": "dave",
+      "enabled": true,
+      "firstName": "Dave",
+      "lastName": "Example",
+      "email": "dave@rival.example",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "member",
+        "offline_access"
+      ],
+      "attributes": {
+        "tenant": [
+          "rival"
+        ]
+      }
     }
-  ]
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"email\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"tenant\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false, \"displayName\": \"Tenant: whose company the person is of\"}]}"
+          ]
+        }
+      }
+    ]
+  }
 }

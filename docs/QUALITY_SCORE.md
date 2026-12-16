@@ -7,7 +7,7 @@ debt), B (tested, minor debt), C (works, gaps), D (scaffold), – (not started).
 | --- | --- | --- |
 | Docs and map | B | Link-checked by `scripts/check_docs.py`; generated docs drift-checked by `tests/store/test_durability.py` |
 | Contracts and layers | B | Frozen pydantic contracts; layering and confinement enforced by `tests/structure/` |
-| Identity | C | Email/password and provider linking tested; the OAuth adapters themselves are untested against real providers (plan-03) |
+| Identity | C | Email/password and provider linking tested; the OAuth adapters themselves are untested against real providers (plan-03). Company sign-in tested with a real ID token over HTTP and run against a local Keycloak (plan 13); no other issuer tried |
 | Conversations and chat | B | Reply pipeline tested with the scripted backend; streamed live through the engine (evidence 2026-10-19) |
 | Context window | B | Derived from the smallest advertised window; output reserve capped at half the window; dropped turns reported; token estimate approximate (T1) |
 | Billing (two books) | B | Retail exact and property-tested for chat and images; network cost read from the engine (D29), failed paid replies included; the app's own probes are not in the ledger (T6) |

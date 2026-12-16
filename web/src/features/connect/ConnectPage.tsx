@@ -2,6 +2,11 @@ import { Link, useSearchParams } from "react-router";
 import { useConnectAccount, useConnectStatus, useDisconnectAccount } from "@/api/connect";
 import { Button } from "@/components/ui/button";
 
+const NOT_CONNECTED = "Your company account was not connected. Try again.";
+const CONNECT_ERRORS: Record<string, string> = {
+  taken: "That company account was not connected: it already signs in to a ChatLPT account of its own.",
+};
+
 // Use ChatLPT from Claude Code, ChatGPT and other MCP apps (D39). The person signs in there with their
 // company account, and connecting it here is what makes it theirs.
 export function ConnectPage() {
@@ -15,7 +20,7 @@ export function ConnectPage() {
     return <p className="p-6 text-sm">{status.isError ? "This page could not load. Try again." : "Connecting other apps is not turned on here."}</p>;
   }
   const { mcp_url, account } = status.data;
-  const error = connect.error?.message ?? disconnect.error?.message ?? (params.has("error") ? "Your company account was not connected. Try again." : null);
+  const error = connect.error?.message ?? disconnect.error?.message ?? (params.has("error") ? (CONNECT_ERRORS[params.get("error") ?? ""] ?? NOT_CONNECTED) : null);
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-6 overflow-y-auto p-6">
@@ -35,7 +40,9 @@ export function ConnectPage() {
         {account ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span>Connected{account.email && <> as <strong>{account.email}</strong></>}.</span>
-            <Button size="sm" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>Disconnect</Button>
+            {account.can_disconnect && (
+              <Button size="sm" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>Disconnect</Button>
+            )}
           </div>
         ) : (
           <Button disabled={connect.isPending} onClick={() => connect.mutate()}>Connect company account</Button>

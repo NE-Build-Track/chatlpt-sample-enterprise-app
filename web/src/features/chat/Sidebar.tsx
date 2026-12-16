@@ -2,6 +2,7 @@ import { Link, NavLink, useNavigate, useParams } from "react-router";
 import { useState } from "react";
 import { BarChart3, History, ListChecks, LogOut, MoreHorizontal, Pencil, Plug, Plus, Shield, Trash2 } from "lucide-react";
 import { useMe, useLogout } from "@/api/auth";
+import { shownEmail } from "@/api/schemas";
 import { useConnectStatus } from "@/api/connect";
 import { useConversations, useDeleteConversation, useRenameConversation } from "@/api/conversations";
 import { Button } from "@/components/ui/button";
@@ -114,13 +115,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <DropdownMenuTrigger asChild>
             <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-accent">
               <Avatar className="size-7">
-                <AvatarFallback>{(me.data?.display_name || me.data?.email || "?").slice(0, 1).toUpperCase()}</AvatarFallback>
+                <AvatarFallback>{(me.data?.display_name || (me.data && shownEmail(me.data)) || "?").slice(0, 1).toUpperCase()}</AvatarFallback>
               </Avatar>
-              <span className="min-w-0 flex-1 truncate">{me.data?.display_name || me.data?.email}</span>
+              <span className="min-w-0 flex-1 truncate">{me.data?.display_name || (me.data && shownEmail(me.data))}</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <div className="px-2 py-1.5 text-xs text-muted-foreground truncate">{me.data?.email}</div>
+            <div className="px-2 py-1.5 text-xs text-muted-foreground truncate">{me.data && shownEmail(me.data)}</div>
             <DropdownMenuItem asChild>
               <Link to="/jobs" onClick={onNavigate}>
                 <ListChecks className="size-4" /> Jobs

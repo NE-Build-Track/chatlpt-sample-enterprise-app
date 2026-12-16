@@ -1,5 +1,7 @@
 """Google and GitHub providers: the authorization URL, and the identity each one derives after the exchange."""
 
+import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx2
@@ -7,8 +9,10 @@ import pytest
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 
 from chatlpt.adapters import oauth
-from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider, IssuerAccounts
-from chatlpt.errors import IssuerUnavailable, NotAuthenticated, UnverifiedEmail
+from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider, IssuerAccounts, TenantClaim
+from chatlpt.contracts import IssuerIdentity
+from chatlpt.errors import IssuerUnavailable, NotAuthenticated, UnverifiedEmail, WrongTenant
+from tests.issuer import StubIssuer
 
 REDIRECT = "http://localhost:3050/api/auth/oauth/google/callback"
 
@@ -147,7 +151,7 @@ DOCUMENT = {
     "issuer": ISSUER,
     "authorization_endpoint": ISSUER + "/auth",
     "token_endpoint": ISSUER + "/token",
-    "userinfo_endpoint": ISSUER + "/userinfo",
+    "jwks_uri": ISSUER + "/keys",
 }
 
 
@@ -185,3 +189,87 @@ async def test_an_issuer_that_cannot_be_trusted_or_read_is_unavailable(
         with pytest.raises(IssuerUnavailable):
             await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
     assert len(asked) == 2
+
+
+# -- the company's ID token, from a real key set over HTTP -------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def idp() -> Iterator[StubIssuer]:
+    issuer = StubIssuer()
+    yield issuer
+    issuer.close()
+
+
+async def proved(idp: StubIssuer, claims: dict[str, Any], **client: Any) -> IssuerIdentity:
+    accounts = IssuerAccounts(idp.url, "chatlpt", "its-secret", allow_http=True, **client)
+    url = await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
+    return await accounts.exchange(REDIRECT, idp.sign_in(url, claims)["code"], "v" * 48)
+
+
+async def test_the_issuer_is_asked_for_the_persons_name(idp: StubIssuer) -> None:
+    accounts = IssuerAccounts(idp.url, "chatlpt", "its-secret", allow_http=True)
+    assert "scope=openid+email+profile" in await accounts.authorization_url(REDIRECT, "st4te", "v" * 48)
+
+
+async def test_the_id_token_says_who_the_person_is(idp: StubIssuer) -> None:
+    ann = await proved(idp, {"sub": "ann-7", "email": "ann@corp.example", "name": "Ann"})
+    assert ann == IssuerIdentity(
+        issuer=idp.url, subject="ann-7", email="ann@corp.example", display_name="Ann"
+    )
+    assert (await proved(idp, {"sub": "s", "preferred_username": "ann"})).display_name == "ann"
+    assert (await proved(idp, {"sub": "s", "aud": ["chatlpt", "other"]})).subject == "s"
+
+
+@pytest.mark.parametrize(
+    ("claims", "why"),
+    [
+        ({"nonce": "of-another-sign-in"}, "InvalidClaim"),
+        ({"nonce": None}, "MissingClaim"),
+        ({"iss": "https://evil.example"}, "InvalidClaim"),
+        ({"aud": "another-client"}, "InvalidClaim"),
+        ({"aud": ["chatlpt", "other"], "azp": "other"}, "InvalidClaim"),
+        ({"exp": 1}, "ExpiredToken"),
+        ({"exp": None}, "MissingClaim"),
+        ({"iat": 4102444800}, "InvalidClaim"),
+        ({"sub": ""}, "InvalidClaim"),
+        ({"sub": "s" * 201}, "ValidationError"),  # cut short, it could be somebody else's
+    ],
+)
+async def test_an_id_token_that_is_not_for_this_sign_in_is_refused(
+    idp: StubIssuer, claims: dict[str, Any], why: str
+) -> None:
+    with pytest.raises(NotAuthenticated, match=why):
+        await proved(idp, {"sub": "ann-7", **claims})
+
+
+async def test_the_clocks_may_differ_by_the_engines_leeway(idp: StubIssuer) -> None:
+    late = {"sub": "ann-7", "exp": int(time.time()) - 45}
+    with pytest.raises(NotAuthenticated, match="ExpiredToken"):
+        await proved(idp, late)  # 30 s, the engine's default
+    assert (await proved(idp, late, leeway_s=60)).subject == "ann-7"
+
+
+@pytest.mark.parametrize("header", [{"alg": "HS256"}, {"kid": "unknown"}])
+async def test_an_id_token_not_signed_by_the_issuers_key_is_refused(
+    idp: StubIssuer, monkeypatch: pytest.MonkeyPatch, header: dict[str, str]
+) -> None:
+    sign = idp.id_token
+    monkeypatch.setattr(idp, "id_token", lambda claims: sign(claims, **header))
+    with pytest.raises(NotAuthenticated, match="company sign-in failed"):
+        await proved(idp, {"sub": "ann-7"})
+    other = StubIssuer()  # the right key id, and another's key
+    try:
+        monkeypatch.setattr(idp, "id_token", lambda claims: other.id_token({"iss": idp.url, **claims}))
+        with pytest.raises(NotAuthenticated, match="BadSignature"):
+            await proved(idp, {"sub": "ann-7"})
+    finally:
+        other.close()
+
+
+async def test_another_tenants_account_is_refused_by_name(idp: StubIssuer) -> None:
+    ours = TenantClaim("org", "corp")
+    assert (await proved(idp, {"sub": "ann-7", "org": "corp"}, tenant=ours)).subject == "ann-7"
+    for claims in ({"org": "rival"}, {"org": ["corp", "rival"]}, {"org": ""}, {}):
+        with pytest.raises(WrongTenant):
+            await proved(idp, {"sub": "dave-1", **claims}, tenant=ours)

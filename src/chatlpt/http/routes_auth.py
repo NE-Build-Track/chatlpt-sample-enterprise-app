@@ -1,4 +1,5 @@
 """Account routes: signup, login, logout, me, the OAuth redirect dance and the claim prompt (D5, D6, D26).
+The company's own sign-in is in ``routes_company.py``.
 
 An OAuth callback never shows an error page: every failure sends the person to ``/login?error=<reason>``
 with the cause in the log. When a provider proves an email that an unverified password account uses,
@@ -33,8 +34,12 @@ EMAIL_LIMIT = 5  # per minute (D26)
 
 
 class ProvidersOut(BaseModel):
+    """The ways in: ``password`` is email and password, ``company`` the company's own sign-in (D43)."""
+
     providers: list[str]
     allow_signup: bool
+    password: bool = True
+    company: bool = False
 
 
 class ClaimOut(BaseModel):
@@ -84,7 +89,13 @@ def auth_router(
 
     @router.get("/providers", response_model=ProvidersOut)
     async def providers() -> ProvidersOut:
-        return ProvidersOut(providers=sorted(app.oauth), allow_signup=app.settings.allow_signup)
+        local = app.settings.local_sign_in
+        return ProvidersOut(
+            providers=sorted(app.oauth),
+            allow_signup=local and app.settings.allow_signup,
+            password=local,
+            company=app.company is not None,
+        )
 
     @router.post("/signup", response_model=User, status_code=201)
     async def signup(body: NewUser, request: Request, response: Response) -> User:
@@ -133,26 +144,28 @@ def auth_router(
         try:
             verifier, next_url = sessions.finish_oauth(request, provider, state)
         except NotAuthenticated as exc:
-            return _failed(provider, str(exc))  # "expired" or "mismatch"
+            return sign_in_failed(provider, str(exc))  # "expired" or "mismatch"
         if error or not code:
-            return _failed(provider, "cancelled" if error == "access_denied" else "provider_error", error)
+            return sign_in_failed(
+                provider, "cancelled" if error == "access_denied" else "provider_error", error
+            )
         try:
             identity = await oauth.exchange(_callback(app, provider), code, verifier)
             result = await app.auth.sign_in_with(identity)
         except UnverifiedEmail as exc:
-            return _failed(provider, "unverified_email", str(exc))
+            return sign_in_failed(provider, "unverified_email", str(exc))
         except AccountDisabled:
-            return _failed(provider, "disabled")
+            return sign_in_failed(provider, "disabled")
         except SignupClosed:
-            return _failed(provider, "signup_closed")
+            return sign_in_failed(provider, "signup_closed")
         except Exception as exc:  # a provider or network failure is a message on the login page, never a 500
             _LOG.exception("oauth sign-in failed", extra={"event": "auth.oauth_failed", "provider": provider})
-            return _failed(provider, "provider_error", type(exc).__name__, logged=True)
+            return sign_in_failed(provider, "provider_error", type(exc).__name__, logged=True)
         if isinstance(result, ClaimNeeded):
-            redirect = _redirect("/claim")
+            redirect = back_from_sign_in("/claim")
             sessions.start_claim(redirect, result, next_url)
             return redirect
-        redirect = _redirect(next_url)
+        redirect = back_from_sign_in(next_url)
         sessions.issue(redirect, result.id)
         return redirect
 
@@ -182,19 +195,19 @@ def auth_router(
     return router
 
 
-def _redirect(location: str) -> RedirectResponse:
+def back_from_sign_in(location: str) -> RedirectResponse:
     redirect = RedirectResponse(location, status_code=302)
     redirect.delete_cookie(OAUTH_COOKIE, path="/")
     return redirect
 
 
-def _failed(provider: str, reason: str, detail: str = "", *, logged: bool = False) -> RedirectResponse:
+def sign_in_failed(provider: str, reason: str, detail: str = "", *, logged: bool = False) -> RedirectResponse:
     if not logged:
         _LOG.warning(
             "oauth sign-in failed",
             extra={"event": "auth.oauth_failed", "provider": provider, "reason": reason, "detail": detail},
         )
-    return _redirect(f"/login?error={reason}")
+    return back_from_sign_in(f"/login?error={reason}")
 
 
 def _callback(app: Application, provider: str) -> str:

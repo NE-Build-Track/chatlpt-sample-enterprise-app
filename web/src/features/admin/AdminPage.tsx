@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useAdminUsers, useSetDisabled } from "@/api/admin";
 import { useMe } from "@/api/auth";
+import { shownEmail } from "@/api/schemas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -50,7 +51,7 @@ export function AdminPage() {
               <TableRow key={user.id} className={user.disabled ? "opacity-60" : undefined}>
                 <TableCell>
                   <div className="font-medium">{user.display_name}</div>
-                  <div className="text-xs text-muted-foreground">{user.email}</div>
+                  <div className="text-xs text-muted-foreground">{shownEmail(user)}</div>
                   <div className="mt-1 flex gap-1">
                     {user.is_admin && <Badge variant="secondary">admin</Badge>}
                     {user.email.startsWith("unclaimed+") ? (

@@ -6,6 +6,7 @@ from livepeer_builder import EngineSettings
 from livepeer_builder.api import WorkApi
 
 from chatlpt.config import Settings
+from chatlpt.runtime.company import issuer_faults
 
 CONNECT_PATH = "/connect"  # the page where a person links their company account
 
@@ -32,26 +33,8 @@ def check_mcp(settings: Settings, engine_settings: EngineSettings | None) -> Non
             "set LPB_DISCOVERY_URL, LPB_SIGNER_URL and CHATLPT_TENANT_ID"
         )
     resource = public_url(settings, engine_settings.mcp_path)
-    wrong = [
-        rule
-        for rule, holds in (
-            # an engine key would act as its own actor, and could spend with no charge in our books
-            ("LPB_AUTH must be jwt alone", engine_settings.auth == ("jwt",)),
-            ("LPB_JWT_ACTOR_CLAIM must be sub", engine_settings.jwt_actor_claim == "sub"),
-            (
-                f"LPB_JWT_TENANT_ID must be CHATLPT_TENANT_ID ({settings.tenant_id})",
-                engine_settings.jwt_tenant_id == settings.tenant_id,
-            ),
-            (
-                f"LPB_MCP_RESOURCE must be {resource} (CHATLPT_PUBLIC_BASE_URL and LPB_MCP_PATH)",
-                engine_settings.mcp_resource == resource,
-            ),
-            (
-                "CHATLPT_ISSUER_CLIENT_ID and CHATLPT_ISSUER_CLIENT_SECRET are required",
-                bool(settings.issuer_client_id and settings.issuer_client_secret),
-            ),
-        )
-        if not holds
-    ]
+    wrong = issuer_faults(settings, engine_settings)
+    if engine_settings.mcp_resource != resource:
+        wrong.append(f"LPB_MCP_RESOURCE must be {resource} (CHATLPT_PUBLIC_BASE_URL and LPB_MCP_PATH)")
     if wrong:
         raise ValueError("CHATLPT_MCP_ENABLED: " + "; ".join(wrong))

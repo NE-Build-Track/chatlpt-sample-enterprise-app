@@ -27,9 +27,16 @@ coding agents.
   configured (D6, D27). A provider sign-in links only into an account whose email a provider
   verified. If a password account already uses that email, the person enters its password to keep
   it, or continues with a new account, which retires the old one (D26).
+- **Sign in with the company's own accounts** (plan 13, D43), at any OpenID Connect issuer, when the
+  operator sets `CHATLPT_SIGN_IN=company`, in place of all of the above, or `both`, beside it. A person is
+  their account at the issuer, never an email: the first sign-in makes a ChatLPT account, and someone who
+  wants an existing account's history connects the company account while signed in to it. One deployment
+  serves one company; a person of another is refused. It is an example, not a policy
+  ([guide](../guides/enterprise-sign-in.md)).
 - Sessions are signed, HTTP-only cookies. The browser never holds an engine, payment or admin
   credential.
-- Admins are made with `chatlpt make-admin EMAIL`; signing up never makes an admin (D26).
+- Admins are made with `chatlpt make-admin EMAIL`, or the user's id for a company account; signing up or an
+  issuer's roles never make an admin (D26).
 
 ### Chat
 
@@ -123,6 +130,8 @@ admin sees both, on the admin page (D42).**
   charged. For an admin it adds what the network charged for them. It is free.
 - These are the only tools. A user never sees what the network charges.
 - Until a company account is connected, every tool answers with the address of the Connect page.
+- An account that signs in to the website with its company account is connected already, and the page does
+  not disconnect it, or connect it to another account (D43).
 
 ### Admin
 

@@ -47,6 +47,7 @@ def user_from(row: Mapping[Any, Any]) -> User:
         disabled=bool(row["disabled"]),
         created_at=utc(row["created_at"]),
         email_verified=bool(row["email_verified"]),
+        company_email=row["company_email"],
     )
 
 

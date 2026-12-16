@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from chatlpt.contracts import User
-from chatlpt.errors import NotAuthenticated, NotFound
+from chatlpt.errors import Conflict, NotAuthenticated, NotFound
 from chatlpt.http.sessions import OAUTH_COOKIE, Sessions, csrf_guard
 from chatlpt.runtime import CONNECT_PATH, Application, public_url
 
@@ -24,7 +24,10 @@ CALLBACK_PATH = "/api/connect/callback"
 
 
 class CompanyAccount(BaseModel):
+    """``can_disconnect`` is false when the person signs in to ChatLPT with it (D43)."""
+
     email: str | None
+    can_disconnect: bool = True
 
 
 class ConnectOut(BaseModel):
@@ -47,12 +50,14 @@ def connect_router(
         linked = await app.links.current(user)
         return ConnectOut(
             mcp_url=public_url(app.settings, app.mcp.settings.mcp_path),
-            account=None if linked is None else CompanyAccount(email=linked.email),
+            account=None
+            if linked is None
+            else CompanyAccount(email=linked.email, can_disconnect=app.links.may_unlink(user)),
         )
 
     @router.post("/start")
     async def start(user: Current) -> JSONResponse:
-        if app.issuer is None:
+        if app.issuer is None or app.mcp is None:
             raise NotFound("MCP is not enabled")
         state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         url = await app.issuer.authorization_url(public_url(app.settings, CALLBACK_PATH), state, verifier)
@@ -64,7 +69,7 @@ def connect_router(
     async def callback(
         request: Request, code: str = "", state: str = "", error: str = ""
     ) -> RedirectResponse:
-        if app.issuer is None or app.links is None:
+        if app.issuer is None or app.links is None or app.mcp is None:
             raise NotFound("MCP is not enabled")
         try:
             user = await current_user(request)
@@ -72,13 +77,13 @@ def connect_router(
             if error or not code:
                 raise NotAuthenticated(error or "no code")
             identity = await app.issuer.exchange(public_url(app.settings, CALLBACK_PATH), code, verifier)
-        except NotAuthenticated as exc:
+            await app.links.link(user, identity)
+        except (NotAuthenticated, Conflict) as exc:
             _LOG.warning(
                 "company account not connected",
                 extra={"event": "auth.issuer_link_failed", "detail": str(exc)},
             )
-            return _back("?error=failed")
-        await app.links.link(user, identity)
+            return _back("?error=taken" if isinstance(exc, Conflict) else "?error=failed")
         return _back()
 
     @router.delete("", status_code=204)

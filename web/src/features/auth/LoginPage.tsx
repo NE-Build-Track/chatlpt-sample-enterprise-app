@@ -37,19 +37,22 @@ export function LoginPage() {
 
   return (
     <AuthShell title="Sign in to continue" next={next}>
-      <form onSubmit={submit} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
-          <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>Sign in</Button>
-      </form>
-      {providers.data?.allow_signup !== false && (
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {/* not until the ways in are known: a company's own sign-in has no password form (D43) */}
+      {!providers.isPending && providers.data?.password !== false && (
+        <form onSubmit={submit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="password">Password</Label>
+            <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          <Button type="submit" className="w-full" disabled={busy}>Sign in</Button>
+        </form>
+      )}
+      {!providers.isPending && providers.data?.allow_signup !== false && (
         <p className="text-center text-sm text-muted-foreground">
           No account? <Link className="underline" to={`/signup?next=${encodeURIComponent(next)}`}>Sign up</Link>
         </p>

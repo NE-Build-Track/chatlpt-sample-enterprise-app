@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Update, and_, delete, event, insert, or_, select, update
+from sqlalchemy import Select, Update, and_, delete, event, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -71,6 +71,14 @@ class SqlStore(SqlJobs):
         except IntegrityError as exc:
             raise Conflict("an account with that email already exists") from exc
 
+    async def create_company_user(self, user: User, identity: IssuerIdentity) -> None:
+        try:
+            async with self.engine.begin() as conn:
+                await conn.execute(insert(t.users).values(_user_values(user, None)))
+                await conn.execute(insert(t.issuer_links).values(_issuer_link_values(user.id, identity)))
+        except IntegrityError as exc:
+            raise Conflict("that company account already has a user") from exc
+
     async def claim_email(
         self, retired_id: UUID, placeholder_email: str, new_user: User, identity: OAuthIdentity
     ) -> None:
@@ -88,7 +96,7 @@ class SqlStore(SqlJobs):
 
     async def _one_user(self, where: Any) -> User | None:
         async with self.engine.connect() as conn:
-            row = (await conn.execute(select(t.users).where(where))).mappings().first()
+            row = (await conn.execute(_users().where(where))).mappings().first()
         return r.user_from(row) if row else None
 
     async def password_hash(self, user_id: UUID) -> str | None:
@@ -126,18 +134,13 @@ class SqlStore(SqlJobs):
             links.issuer == identity.issuer,
             or_(links.subject == identity.subject, links.user_id == str(user_id)),
         )
-        values = {
-            **identity.model_dump(),
-            "user_id": str(user_id),
-            "created_at": datetime.now(tz=None).astimezone(),
-        }
         async with self.engine.begin() as conn:
             await conn.execute(delete(t.issuer_links).where(taken))
-            await conn.execute(insert(t.issuer_links).values(values))
+            await conn.execute(insert(t.issuer_links).values(_issuer_link_values(user_id, identity)))
 
     async def user_by_issuer(self, issuer: str, subject: str) -> User | None:
         query = (
-            select(t.users)
+            _users()
             .join(t.issuer_links, t.issuer_links.c.user_id == t.users.c.id)
             .where(t.issuer_links.c.issuer == issuer, t.issuer_links.c.subject == subject)
         )
@@ -163,7 +166,7 @@ class SqlStore(SqlJobs):
 
     async def user_by_identity(self, provider: OAuthProviderName, subject: str) -> User | None:
         query = (
-            select(t.users)
+            _users()
             .join(t.identities, t.identities.c.user_id == t.users.c.id)
             .where(t.identities.c.provider == provider, t.identities.c.subject == subject)
         )
@@ -173,7 +176,7 @@ class SqlStore(SqlJobs):
 
     async def list_users(self) -> list[User]:
         async with self.engine.connect() as conn:
-            result = await conn.execute(select(t.users).order_by(t.users.c.created_at))
+            result = await conn.execute(_users().order_by(t.users.c.created_at))
             return [r.user_from(row) for row in result.mappings()]
 
     # -- conversations ------------------------------------------------------------------------------
@@ -436,6 +439,24 @@ def _user_values(user: User, password_hash: str | None) -> dict[str, Any]:
         "disabled": user.disabled,
         "email_verified": user.email_verified,
         "created_at": user.created_at,
+    }
+
+
+def _users() -> Select[Any]:
+    """Every user's row, with the email of their company account. It is only shown, so for a user with links
+    at two issuers (the deployment moved to another) either will do."""
+    links = t.issuer_links.alias("shown")
+    email = select(func.max(links.c.email)).where(links.c.user_id == t.users.c.id).correlate(t.users)
+    return select(t.users, email.scalar_subquery().label("company_email"))
+
+
+def _issuer_link_values(user_id: UUID, identity: IssuerIdentity) -> dict[str, Any]:
+    return {
+        "issuer": identity.issuer,
+        "subject": identity.subject,
+        "user_id": str(user_id),
+        "email": identity.email,
+        "created_at": datetime.now(tz=None).astimezone(),
     }
 
 

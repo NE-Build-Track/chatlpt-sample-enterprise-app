@@ -8,7 +8,7 @@ export function localPath(value: string | null | undefined): string {
   return candidate;
 }
 
-// What the login page says when a Google or GitHub sign-in came back with ?error=<reason>.
+// What the login page says when a Google, GitHub or company sign-in came back with ?error=<reason>.
 export const SIGN_IN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   expired: "That sign-in took too long, or was started in another browser. Try again.",
@@ -16,6 +16,9 @@ export const SIGN_IN_ERRORS: Record<string, string> = {
   provider_error: "Google or GitHub did not finish the sign-in. Try again in a moment.",
   unverified_email: "That Google or GitHub account has no verified email address.",
   disabled: "This account is disabled.",
+  company_failed: "Your company's sign-in did not finish. Try again.",
+  company_unavailable: "Your company's sign-in is not answering. Try again in a moment.",
+  wrong_company: "Your company account may not use this ChatLPT. It serves another company.",
   signup_closed: "There is no account for that email, and sign-up is closed.",
 };
 

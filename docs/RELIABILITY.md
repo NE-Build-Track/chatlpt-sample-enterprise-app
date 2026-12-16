@@ -10,8 +10,8 @@ All settings come from the environment. `deploy/.env.example` lists every variab
 | `LPB_*` | the embedded engine | builder-core `docs/RELIABILITY.md`; summary in [payment-stack](references/payment-stack.md) |
 
 Key `CHATLPT_*` settings: `DATABASE_URL` (SQLite), `PUBLIC_BASE_URL`, `HTTP_HOST`, `HTTP_PORT`
-(3050), `SESSION_SECRET`, `ALLOW_SIGNUP`, `TRUST_FORWARDED_FOR`, `GOOGLE_CLIENT_ID/SECRET`,
-`GITHUB_CLIENT_ID/SECRET`,
+(3050), `SESSION_SECRET`, `SIGN_IN`, `ALLOW_SIGNUP`, `TRUST_FORWARDED_FOR`, `GOOGLE_CLIENT_ID/SECRET`,
+`GITHUB_CLIENT_ID/SECRET`, `ISSUER_CLIENT_ID/SECRET`,
 `SYSTEM_PROMPT`, `TEMPERATURE`, `MAX_OUTPUT_TOKENS`, `CONTEXT_WINDOW_OVERRIDE`, `PRICING_FILE`,
 `LOG_JSON`, `STATIC_DIR`.
 
@@ -26,6 +26,13 @@ docker compose -f deploy/compose.yaml exec chatlpt chatlpt revoke-admin you@exam
 
 `make-admin` refuses an account whose email nobody has proven (a password-only signup); have the
 owner sign in with Google or GitHub first, or pass `--allow-unverified` if you know who it is.
+
+An account made by company sign-in has no email of its own (D43): name it by its user id, which its first
+sign-in logs (`auth.company_user`, with the person's subject at the issuer):
+
+```sh
+docker compose -f deploy/compose.yaml exec chatlpt chatlpt make-admin 0b6c6b0e-5c1f-4b5e-9a57-0f8f8f3d6d21
+```
 
 Signup is open by default (`CHATLPT_ALLOW_SIGNUP=true`). **Close it for a public deployment**, unless
 you want strangers spending the shared allocation.
@@ -51,6 +58,16 @@ With a provider configured, the app refuses to start unless `CHATLPT_PUBLIC_BASE
 the login page with a reason (`?error=cancelled`, `expired`, `mismatch`, `provider_error`,
 `unverified_email`, `disabled`, `signup_closed`); the log line `auth.oauth_failed` has the detail.
 
+## Sign in with a company's accounts
+
+`CHATLPT_SIGN_IN=company` lets people in with their company's own accounts at any OpenID Connect issuer, and
+no other way; `both` keeps ChatLPT's own accounts beside them (D43). The issuer is the engine's `LPB_JWT_*`,
+as for MCP below, and ChatLPT's client there is `CHATLPT_ISSUER_CLIENT_ID/SECRET`. Register the callback the
+app logs at start (`auth.company_redirect`), for example `https://chat.example.com/api/auth/company/callback`.
+With a setting missing or not matching, the app does not start and names it. Every setting, the exact rules,
+what the issuer must issue, what happens to open sessions when the setting changes, and how to check it are in
+the [guide](guides/enterprise-sign-in.md).
+
 ## Use from MCP apps
 
 ChatLPT serves MCP at `/mcp` for Claude Code, ChatGPT and other MCP apps (D39). It needs an OpenID Connect
@@ -64,20 +81,22 @@ tried. Microsoft Entra ID does not: its `sub` differs for each application.
 | `LPB_AUTH` | `jwt` alone |
 | `LPB_JWT_ISSUER` | the issuer, exactly as its tokens name it |
 | `LPB_JWT_AUDIENCE` | any value that is not the MCP address; the engine requires one for its own REST API, which ChatLPT does not serve |
-| `LPB_JWT_TENANT_ID` | the same as `CHATLPT_TENANT_ID` |
+| `LPB_JWT_TENANT_ID` | the same as `CHATLPT_TENANT_ID`; or, when the issuer serves several companies, `LPB_JWT_TENANT_CLAIM` in its place: the claim naming each token's tenant, which must be `CHATLPT_TENANT_ID` |
 | `LPB_MCP_RESOURCE` | `CHATLPT_PUBLIC_BASE_URL` + `/mcp`; the audience MCP tokens must carry |
 | `CHATLPT_ISSUER_CLIENT_ID`, `CHATLPT_ISSUER_CLIENT_SECRET` | ChatLPT's own client at the issuer |
 
 At the issuer, register two clients: ChatLPT's, confidential, with the callback the app logs at start
-(`mcp.redirect`, for example `https://chat.example.com/api/connect/callback`) and the scopes `openid email`; and
+(`mcp.redirect`, for example `https://chat.example.com/api/connect/callback`) and the scopes `openid email profile`; and
 one for the MCP app, whose tokens carry the MCP address as audience and the scopes `discover`, `jobs.run`,
 `jobs.read` and `costs.read`. With a setting missing or not matching, the app does not start and names it.
 
 Each person then opens **Use in other apps** in the profile menu, connects their company account, and gives the
 app the address shown there.
 
-To try it on one machine, `deploy/keycloak/` adds a local Keycloak with the test users `alice` and `bob`. Set
-`DEMO_PASSWORD` (theirs) and `CHATLPT_ISSUER_CLIENT_SECRET` in `deploy/.env`, then:
+To try it on one machine, `deploy/keycloak/` adds a local Keycloak with the test users `alice` and `bob`, and
+`dave` of another company, whom ChatLPT refuses. It also signs the website in with Keycloak
+(`CHATLPT_SIGN_IN=company`, unless `deploy/.env` says otherwise). Set `DEMO_PASSWORD` (theirs) and
+`CHATLPT_ISSUER_CLIENT_SECRET` in `deploy/.env`, then:
 
 ```sh
 cd deploy
@@ -162,6 +181,8 @@ and as long again for open replies. Give any other host at least as long. Work s
 | Voice: the user talks over a reply, or hangs up while one is spoken | The page cuts the reply at what was heard, measured in the reply's own audio, also in the silence between a slow runner's bursts; the heard part is kept, marked `interrupted`. A hang-up waits up to 3 s for the runner's answer to that cut; an error about anything else does not end the wait. A reply still being spoken when the cap, the day's voice time, a dropped browser or a restart ends the call is not kept. |
 | Voice: ChatLPT restarts | On a clean stop uvicorn closes every browser socket with `1012` before the app's shutdown runs; the relay reads `1012` as the server's own stop, ends the call `engine_stopped` and closes its session. The browser gets no `chatlpt.ended` frame and shows the ending from the close code. A crash leaves the row `live`; the next start ends it `abandoned`, for which the customer pays nothing and uses none of their daily time (D32), and the engine recovers the session as `interrupted`. Both seen live on 2026-12-08. A session close that fails is logged and the call still ends, so the user is never left `busy`. |
 | Engine not configured (dev without the stack) | `/readyz` degraded; chat disabled with a banner. |
+| The company's issuer does not answer | "Your company's sign-in is not answering." on the login page; people already signed in carry on. |
+| A person of another company signs in | "Your company account may not use this ChatLPT." No account is made. |
 
 ## Per-worktree boot
 

@@ -10,6 +10,7 @@ from livepeer_builder import ActorApi, EngineSettings
 from livepeer_builder.testing import FakeEngine
 from pydantic import SecretStr, ValidationError
 
+from chatlpt.adapters.oauth import TenantClaim
 from chatlpt.config import Settings
 from chatlpt.runtime import Application, package_version
 from chatlpt.runtime.engine import build_engine
@@ -456,7 +457,6 @@ async def test_mcp_is_off_unless_asked_for(tmp_path: Path) -> None:
         ({}, {"auth": ("jwt", "api_keys")}, "LPB_AUTH must be jwt alone"),
         ({}, {"jwt_actor_claim": "email"}, "LPB_JWT_ACTOR_CLAIM"),
         ({}, {"jwt_tenant_id": "grant-2"}, "LPB_JWT_TENANT_ID"),
-        ({}, {"jwt_tenant_id": None, "jwt_tenant_claim": "org"}, "LPB_JWT_TENANT_ID"),
         (
             {},
             {"mcp_resource": "https://old.example/mcp"},
@@ -475,6 +475,53 @@ async def test_half_configured_mcp_does_not_start(
             mcp_settings(tmp_path, **ours), mcp_engine_settings(tmp_path, **engines)
         )
     assert not (tmp_path / "app.db").exists()  # refused before anything is opened
+
+
+async def test_a_claim_may_name_each_tokens_tenant(tmp_path: Path) -> None:
+    by_claim = mcp_engine_settings(tmp_path, jwt_tenant_id=None, jwt_tenant_claim="org", jwt_leeway_s=5)
+    app = await Application.from_settings(mcp_settings(tmp_path), by_claim)
+    try:
+        assert app.issuer._tenant == TenantClaim("org", "grant-1")  # type: ignore[union-attr]
+        assert app.issuer._leeway_s == 5  # type: ignore[union-attr]  # ID tokens as the engine's own
+    finally:
+        await app.stop()
+
+
+# -- company sign-in (D43) ---------------------------------------------------------------------------
+
+
+async def test_company_sign_in_needs_neither_mcp_nor_a_signer(tmp_path: Path) -> None:
+    settings = mcp_settings(tmp_path, mcp_enabled=False, sign_in="company", google_client_id="g",
+                            google_client_secret="g")  # fmt: skip
+    app = await Application.from_settings(
+        settings, mcp_engine_settings(tmp_path, mcp_resource=None, signer_url=None)
+    )
+    try:
+        assert app.company is not None and app.issuer is not None and app.mcp is None and app.backend is None
+        assert app.oauth == {}  # Google is configured, and still no way in
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(
+    ("ours", "engines", "named"),
+    [
+        ({}, None, "LPB_DISCOVERY_URL"),
+        ({"tenant_id": None}, {}, "CHATLPT_TENANT_ID"),
+        ({"issuer_client_id": None}, {}, "CHATLPT_ISSUER_CLIENT_ID"),
+        ({}, {"auth": ("api_keys",)}, "LPB_AUTH must be jwt alone"),
+        ({}, {"jwt_tenant_id": "grant-2"}, "LPB_JWT_TENANT_CLAIM"),
+        ({}, {"jwt_actor_claim": "email"}, "LPB_JWT_ACTOR_CLAIM"),
+    ],
+)
+async def test_half_configured_company_sign_in_does_not_start(
+    tmp_path: Path, ours: dict[str, object], engines: dict[str, object] | None, named: str
+) -> None:
+    settings = mcp_settings(tmp_path, mcp_enabled=False, sign_in="both", **ours)
+    engine = None if engines is None else mcp_engine_settings(tmp_path, **engines)
+    with pytest.raises(ValueError, match=f"CHATLPT_SIGN_IN=both.*{named}"):
+        await Application.from_settings(settings, engine)
+    assert not (tmp_path / "app.db").exists()
 
 
 async def test_mcp_without_an_engine_does_not_start(tmp_path: Path) -> None:

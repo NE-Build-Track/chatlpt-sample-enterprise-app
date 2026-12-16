@@ -53,7 +53,9 @@ and plans checked in as artifacts.
 
 ## What it does
 
-- Sign up with email and password; sign in with Google or GitHub when configured.
+- Sign up with email and password; sign in with Google or GitHub when configured. Or let people in with
+  their company's own accounts at any OpenID Connect issuer, in place of these or beside them (D43,
+  [guide](docs/guides/enterprise-sign-in.md)).
 - Chat with Qwen3.8-27B (the network app `blueclaw/chat/qwen3.8-27b`, D40), served by vLLM on an approved
   Livepeer orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a
   reply hits the output limit. With a model that can think: a collapsible **Thinking** block and a
@@ -82,6 +84,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
+| A deployment may sign people in with its company's issuer instead, through the engine's access contract; one tenant per deployment | D43 |
 | One approved orchestrator runs the chat app today | D8, D40 |
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
 | SQLite for the app and the embedded engine | D11 |
@@ -188,6 +191,7 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_DATABASE_URL` | SQLite URL for the app database |
 | `CHATLPT_PUBLIC_BASE_URL`, `CHATLPT_HTTP_HOST`, `CHATLPT_HTTP_PORT` | Where the app is reached (OAuth callbacks need the base URL) |
 | `CHATLPT_SESSION_SECRET` | Signs session cookies |
+| `CHATLPT_SIGN_IN` | Who signs in: `local` (default: email and password, Google, GitHub), `company` (the company's issuer alone) or `both` ([guide](docs/guides/enterprise-sign-in.md)) |
 | `CHATLPT_ALLOW_SIGNUP`, `CHATLPT_TRUST_FORWARDED_FOR` | Open signup (default on; close it for a public deployment); rate-limit by `X-Forwarded-For` behind a proxy |
 | `CHATLPT_GOOGLE_CLIENT_ID/SECRET`, `CHATLPT_GITHUB_CLIENT_ID/SECRET` | Enable each sign-in button |
 | `CHATLPT_SYSTEM_PROMPT`, `CHATLPT_TEMPERATURE`, `CHATLPT_MAX_OUTPUT_TOKENS` | Model defaults; the output limit covers answer plus thinking |
@@ -196,7 +200,7 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
-| `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps) |
+| `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps). The client is also the one company sign-in uses |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
 | `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
 

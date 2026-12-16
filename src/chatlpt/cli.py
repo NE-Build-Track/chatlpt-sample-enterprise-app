@@ -6,8 +6,10 @@ chatlpt gen-secret         print a new CHATLPT_SESSION_SECRET
 chatlpt smoke              migrate, start, health-check, stop (install check)
 chatlpt serve              run the app (API + static UI)
 chatlpt gen-docs [--check] regenerate docs/generated (openapi.json, db-schema.md)
-chatlpt make-admin EMAIL [--allow-unverified]   grant admin (the only way, D26)
-chatlpt revoke-admin EMAIL                      take admin away
+chatlpt make-admin WHO [--allow-unverified]   grant admin (the only way, D26)
+chatlpt revoke-admin WHO                      take admin away
+
+WHO is an email, or a user's id, which is the only way to name a company account (D43).
 """
 
 import argparse
@@ -54,13 +56,13 @@ def _parser() -> argparse.ArgumentParser:
     command("smoke", _smoke, "migrate/start/health/stop check")
     command("serve", _serve, "run the app")
     grant = command("make-admin", _make_admin, "grant admin rights to an account (the only way, D26)")
-    grant.add_argument("email")
+    grant.add_argument("who", help="an email, or a user's id: a company account has only an id (D43)")
     grant.add_argument(
         "--allow-unverified",
         action="store_true",
         help="also for a password-only account, whose email nobody has proven",
     )
-    command("revoke-admin", _revoke_admin, "take admin rights away").add_argument("email")
+    command("revoke-admin", _revoke_admin, "take admin rights away").add_argument("who")
     docs = command("gen-docs", _gen_docs, "regenerate docs/generated")
     docs.add_argument("--out", type=Path, default=Path("docs/generated"))
     docs.add_argument("--check", action="store_true", help="fail if the committed files are stale")
@@ -89,14 +91,14 @@ async def _revision(_: argparse.Namespace) -> None:
 
 
 async def _make_admin(args: argparse.Namespace) -> None:
-    await _set_admin(args.email, True, allow_unverified=args.allow_unverified)
+    await _set_admin(args.who, True, allow_unverified=args.allow_unverified)
 
 
 async def _revoke_admin(args: argparse.Namespace) -> None:
-    await _set_admin(args.email, False)
+    await _set_admin(args.who, False)
 
 
-async def _set_admin(email: str, is_admin: bool, *, allow_unverified: bool = False) -> None:
+async def _set_admin(who: str, is_admin: bool, *, allow_unverified: bool = False) -> None:
     from chatlpt.adapters.clock import SystemClock
     from chatlpt.adapters.passwords import Argon2Hasher
     from chatlpt.services.auth import AuthService
@@ -105,8 +107,9 @@ async def _set_admin(email: str, is_admin: bool, *, allow_unverified: bool = Fal
     store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
     try:
         auth = AuthService(store, Argon2Hasher(), SystemClock(), allow_signup=settings.allow_signup)
-        user = await auth.set_admin(email, is_admin, allow_unverified=allow_unverified)
-        _emit({"email": user.email, "is_admin": user.is_admin, "email_verified": user.email_verified})
+        user = await auth.set_admin(who, is_admin, allow_unverified=allow_unverified)
+        email = user.company_email if user.company else user.email
+        _emit({"email": email, "is_admin": user.is_admin, "email_verified": user.email_verified})
     finally:
         await store.close()
 
