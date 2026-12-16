@@ -22,7 +22,7 @@ acceptance checks pass, in the same commit. Known shortcuts go to
 | [plan-09-network-voice](exec-plans/active/plan-09-network-voice.md) | Spoken calls with the network's voice runner | in review |
 | [plan-10-enterprise-worker](exec-plans/active/plan-10-enterprise-worker.md) | ChatLPT pays through a clearinghouse someone else operates | in review |
 | [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; a paid run and ChatGPT remain |
-| [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built on fakes; the owner's review and a paid run remain |
+| [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built, D44 accepted; a paid picture remains (`ai1` refused the payment on 2026-12-16) |
 
 Small changes do not need a plan; they need a test and a sentence in the commit.
 

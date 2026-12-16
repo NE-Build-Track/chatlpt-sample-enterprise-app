@@ -90,7 +90,7 @@ admin sees both, on the admin page (D42).**
 
 ### Jobs
 
-Proposed (D44). **Jobs** in the profile menu lists the user's own work, newest first, however it ran:
+(D44) **Jobs** in the profile menu lists the user's own work, newest first, however it ran:
 
 | How | What | When it ends |
 | --- | --- | --- |

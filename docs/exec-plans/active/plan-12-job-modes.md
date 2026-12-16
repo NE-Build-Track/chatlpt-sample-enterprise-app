@@ -20,7 +20,7 @@ the owner made ChatLPT the reference app instead, so this plan follows its inten
 2. The adapter over `jobs.submit`, `get`, `result`, `cancel` and `list_jobs`. Done.
 3. The settler, with a test for each point where a process can stop. Done.
 4. The routes and the pages. Done.
-5. The owner's review of D44.
+5. The owner's review of D44. Done: accepted 2026-12-16.
 6. One paid background picture on the dev stack, with a restart while it is drawn (needs the owner's OK: $0.02 to
    $0.04 to the network, and $0.005 retail).
 
@@ -51,6 +51,14 @@ to point them at, so a free one is new work. The pages are tested with Vitest ov
 backends: no engine, nothing paid, at desktop and phone width. A picture was asked for, drawn, refused, left uncertain
 and cancelled, and a reply and a call were read back. Three things came out of it and are fixed: an uncertain picture said that
 it could not be paid for and that it may have run; a phone showed neither the state nor the cost; prices ended in zeros.
+
+2026-12-16 — **Step 6 was tried and is still open: the picture was refused before it was paid for.** On the real network,
+with a grant of $1, one chat reply was paid ($0.000139 to the network, $0.0003095 retail). `ai1`, the one orchestrator with
+the picture app, then answered both asks with 400 `quote cannot be paid within ticket EV and funding limits`. Nothing was
+paid or charged. So a paid picture, and a restart while one is drawn, are not shown yet: `ai1`'s operator has to look at
+its ticket limits for this payer first. Two things are fixed: the page told the user to change the request, and now says
+that it could not be paid for and needs an admin, without asking again; and Docker killed ChatLPT 10 seconds into a stop, where
+the engine gives a picture 30 (`stop_grace_period`).
 
 ## Decision log
 
