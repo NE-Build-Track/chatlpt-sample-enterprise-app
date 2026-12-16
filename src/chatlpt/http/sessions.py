@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from starlette.requests import HTTPConnection
 
 from chatlpt.contracts import ClaimNeeded, User
 from chatlpt.errors import NotAuthenticated
@@ -41,7 +42,7 @@ class Sessions:
     def clear(self, response: Response) -> None:
         response.delete_cookie(SESSION_COOKIE, path="/")
 
-    def read(self, request: Request) -> UUID | None:
+    def read(self, request: HTTPConnection) -> UUID | None:  # a request or a WebSocket upgrade
         token = request.cookies.get(SESSION_COOKIE)
         if not token:
             return None

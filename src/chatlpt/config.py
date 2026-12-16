@@ -82,6 +82,15 @@ class Settings(Contract):
     image_retention_days: int = Field(default=30, ge=1)
     image_pricing_file: str = "config/pricing/fal-flux-schnell.json"
 
+    # voice (plan 09, D32): a spoken call with the network's persistent voice runner, relayed by ChatLPT
+    voice_enabled: bool = False  # the operator's flag; off until a funded account is chosen for rollout
+    voice_users: str = ""  # comma-separated emails allowed to call; empty allows every signed-in user
+    voice_app: str = "live/voice-agent"
+    voice_name: str = Field(default="alloy", min_length=1, max_length=64)  # the runner's default
+    voice_max_call_s: int = Field(default=120, ge=15, le=1800)  # one call's wall-clock cap
+    voice_daily_seconds: int = Field(default=600, ge=0, le=86_400)  # each user's spoken time per UTC day
+    voice_pricing_file: str = "config/pricing/voice-agent.json"
+
     # billing
     pricing_file: str = "config/pricing/qwen3.8-27b.json"
 
@@ -94,6 +103,10 @@ class Settings(Contract):
 
         hosts = (urlparse(u.strip()).hostname for u in self.approved_orchestrators.split(",") if u.strip())
         return frozenset(h.lower() for h in hosts if h)
+
+    @property
+    def voice_user_emails(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.voice_users.split(",") if e.strip())
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":

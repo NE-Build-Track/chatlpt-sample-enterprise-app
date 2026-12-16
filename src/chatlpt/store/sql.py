@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, event, insert, select, update
+from sqlalchemy import Update, and_, delete, event, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -22,6 +22,7 @@ from chatlpt.contracts import (
     UsageRecord,
     UsageTotals,
     User,
+    VoiceCall,
 )
 from chatlpt.errors import Conflict
 from chatlpt.store import rows as r
@@ -318,6 +319,49 @@ class SqlStore:
             await conn.execute(delete(t.model_info).where(t.model_info.c.app == info.app))
             await conn.execute(insert(t.model_info).values(info.model_dump()))
 
+    # voice calls (plan 09, D32)
+    async def add_call(self, call: VoiceCall) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(insert(t.voice_calls).values(r.voice_call_values(call)))
+
+    async def update_call(self, call: VoiceCall) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(_call_update(call))
+
+    async def end_call(self, call: VoiceCall, record: UsageRecord | None) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(_call_update(call))
+            if record is not None:
+                await conn.execute(insert(t.usage_records).values(r.usage_record_values(record)))
+
+    async def get_call(self, call_id: UUID) -> VoiceCall | None:
+        async with self.engine.connect() as conn:
+            query = select(t.voice_calls).where(t.voice_calls.c.id == str(call_id))
+            row = (await conn.execute(query)).mappings().first()
+        return r.voice_call_from(row) if row else None
+
+    async def active_calls(self, user_id: UUID | None = None) -> list[VoiceCall]:
+        query = select(t.voice_calls).where(t.voice_calls.c.state != "ended")
+        if user_id is not None:
+            query = query.where(t.voice_calls.c.user_id == str(user_id))
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query.order_by(t.voice_calls.c.created_at))).mappings().all()
+        return [r.voice_call_from(row) for row in rows]
+
+    async def voice_seconds(self, user_id: UUID, since: datetime) -> int:
+        query = select(t.voice_calls).where(
+            and_(t.voice_calls.c.user_id == str(user_id), t.voice_calls.c.created_at >= since)
+        )
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query)).mappings().all()
+        return sum(r.voice_call_from(row).seconds for row in rows)
+
+
+def _call_update(call: VoiceCall) -> Update:
+    values = r.voice_call_values(call)
+    values.pop("id")
+    return update(t.voice_calls).where(t.voice_calls.c.id == str(call.id)).values(values)
+
 
 def _totals(
     user_id: UUID | None, start: datetime, end: datetime, records: Sequence[UsageRecord]
@@ -336,6 +380,7 @@ def _totals(
         wholesale=Money(amount=Decimal(0), currency="USD"),
         wholesale_pending=0,
         images=sum(1 for x in records if x.kind == "image"),
+        voice_calls=sum(1 for x in records if x.kind == "voice"),
     )
 
 

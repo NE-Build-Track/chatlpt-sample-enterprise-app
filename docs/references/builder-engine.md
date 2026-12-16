@@ -1,13 +1,14 @@
 # livepeer-builder (embedded)
 
 Pinned to **`releases/m4`** of `NE-Build-Track/livepeer-builder-core` at commit `c180610` (2026-12-14,
-builder-core #116). What it changes for ChatLPT: `per_actor` is the only payment mode (builder-core D82),
-so each user is allotted an allocation from the tenant's grant (D31); the tenant is named by its grant's
-id and `ActorContext` carries `tenant_id`, not `application_id` (D83); every job says what its failure is
-about and what is safe next (`Job.category`, `Job.recovery`; ISS-28, D71), which the adapters read; a job
-never reaches a persistent runner (ChatLPT opens no sessions); a runner priced in `tokens` is refused
-before signing (the signer takes a ceiling in `wei` per `seconds` or `fixed` only); the SDK installs from
-PyPI (`livepeer-gateway>=1.1.0`). Engine migrations `0012` to `0022` run at startup; `lpb backup`,
+builder-core #116). What it changes for ChatLPT: every job says what its failure is about and what is safe
+next (`Job.category`, `Job.recovery`; ISS-28, D71), which the adapters read; the SDK installs from PyPI
+(`livepeer-gateway>=1.1.0`); `per_actor` is the only payment mode (builder-core D82), so each user is allotted an
+allocation from the tenant's grant (D31); the tenant is named by its grant's id and `ActorContext` carries
+`tenant_id`, not `application_id` (D83); persistent sessions (`ActorApi.sessions`: `open`, `forward`,
+`connect`, `close`; ISS-27, D70) reserve a persistent runner and relay its WebSocket; a job never reaches
+a persistent runner; a runner priced in `tokens` is refused before signing (the signer takes a ceiling in
+`wei` per `seconds` or `fixed` only). Engine migrations `0012` to `0022` run at startup; `lpb backup`,
 `verify` and `restore` cover the upgrade ([RELIABILITY](../RELIABILITY.md#upgrading-the-engine)).
 Before that `releases/m4` at `719378f` (17 November 2026), and before that tag **`v0.2.0`**, commit `28ae6a9` (2026-11-11, the
 M3 release; builder-core #116 step 1). Since `1514212` it reads runners only from livepeer/node's
@@ -58,6 +59,7 @@ lifecycle fixes, D34–D39), `973ac57`
 | Network cost of a job | `engine.costs.for_job(actor, job_id)`, each time it is shown (D29) | `pending` while the job runs and until Batteries reports, never `none` for a paid job; then `delivered`, `failed_after_payment`, `uncertain`; `none` = the job ended and nothing was paid ($0). A delivered reply shows `billable` (the delivered attempt) and, as `failed`, what the attempts it failed over from cost; the conversation adds that to its failed spend, as the account summary does |
 | A user's network totals | `engine.costs.summary(actor, start, end)` | By class; `jobs_pending` beside the totals. Running and just-finished jobs count as `pending` straight away; a finished job's cost settles within one engine cost-sync cycle (30 s) |
 | Allowance | `engine.payments.allowance(actor)` | The user's own allocation's granted/spent/available |
+| A voice call (plan 09, D32) | `engine.sessions.open(actor, SessionRequest(app="live/voice-agent", operation_ref="chatlpt-voice-<call>", max_duration_s, idle_timeout_s, keepalive_path="/healthz", relay="verbatim"))`, then `sessions.forward(actor, id, POST /session)` for the runner's ephemeral secret, `sessions.connect(actor, id, GET /realtime, subprotocols=["realtime", "openai-insecure-api-key.<secret>"])`, and `sessions.close(actor, id)` | `adapters/engine_voice.py`. The engine reserves, funds, renews and keeps the runner alive; the runner's address never leaves it. A repeated `operation_ref` with the same request returns the same session, with another request `OperationConflict`. `sessions.open` needs `jobs.run`; the session's id is its job's (mode `session`), so `costs.for_job` prices it. Endings: `closed`, `idle`, `max_duration`, `released`, `funding_stopped`, `engine_stopped`, `interrupted`, `open_failed` |
 
 ## Behavior to design around
 
@@ -73,7 +75,7 @@ lifecycle fixes, D34–D39), `973ac57`
   (`engine.payments.grants`); ChatLPT never lists or creates grants, so it leaves it unset.
 - **Money is `Decimal`.** A cost status of `none` means no attempt was paid: a settled $0 (D29).
 - **One engine process per database.** Fine: one container.
-- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (15 s) and is stale after three misses.
+- **Discovery** refreshes every `LPB_DISCOVERY_INTERVAL_S` (5 s in `deploy/compose.yaml`; builder-core's default is 15 s) and is stale after three misses. `livepeer-discovery` refreshes every 5 s too. Advertised capacity is the only way the engine learns a persistent runner is free again: the orchestrator frees a voice slot within a second of a hang-up, and the next call is refused `busy` until both refreshes have seen it, so these two intervals bound that wait (about 10 s).
 - **Discovery is livepeer/node's contract (builder-core D63, from `v0.2.0`).** `LPB_DISCOVERY_URL` is
   required: `EngineSettings` does not build without it, so `engine_settings_from_env` returns None and
   the app runs with chat off, as it does without a signer. The stack points it at livepeer/node's

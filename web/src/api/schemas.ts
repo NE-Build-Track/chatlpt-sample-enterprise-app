@@ -77,6 +77,7 @@ export const Message = z.object({
   continues_message_id: z.string().nullable().optional(),
   dropped_turns: z.number().nullable().optional(),
   error: z.string().nullable().optional(),
+  voice_call_id: z.string().nullable().optional(), // spoken in this voice call: its transcript (D32)
   created_at: z.string(),
 });
 export type Message = z.infer<typeof Message>;
@@ -106,6 +107,7 @@ export const UsageTotals = z.object({
   wholesale: Money, // delivered network spend (D29)
   wholesale_pending: z.number(),
   images: z.number().default(0),
+  voice_calls: z.number().default(0),
   wholesale_failed: Money, // paid, with no usable result: failed after payment plus uncertain
 });
 export type UsageTotals = z.infer<typeof UsageTotals>;
@@ -156,3 +158,62 @@ export const UserRow = z.object({ user: User, totals: UsageTotals.nullable() });
 export type UserRow = z.infer<typeof UserRow>;
 
 export const ApiError = z.object({ error: z.string(), type: z.string().optional() });
+
+// Voice calls (plan 09, D32). Endings after the session opened are the engine's own (builder-core ISS-27).
+export const VoiceEnding = z.enum([
+  "closed",
+  "idle",
+  "max_duration",
+  "released",
+  "funding_stopped",
+  "engine_stopped",
+  "interrupted",
+  "hangup",
+  "disconnected",
+  "quota",
+  "busy",
+  "allowance_exhausted",
+  "unavailable",
+  "setup_failed",
+  "abandoned",
+  "never_connected",
+]);
+export type VoiceEnding = z.infer<typeof VoiceEnding>;
+
+export const VoiceCall = z.object({
+  id: z.string(),
+  user_id: z.string(),
+  conversation_id: z.string(),
+  state: z.enum(["starting", "live", "ended"]),
+  ending: VoiceEnding.nullable().optional(),
+  session_id: z.string().nullable().optional(),
+  max_duration_s: z.number(),
+  voice: z.string(),
+  created_at: z.string(),
+  live_at: z.string().nullable().optional(),
+  ended_at: z.string().nullable().optional(),
+  first_audio_ms: z.number().nullable().optional(),
+  retail: Money.nullable().optional(),
+});
+export type VoiceCall = z.infer<typeof VoiceCall>;
+
+export const VoicePriceTable = z.object({
+  currency: z.literal("USD"),
+  per_minute: z.string(),
+  effective_date: z.string(),
+  source: z.string(),
+});
+
+export const VoiceAvailability = z.object({
+  enabled: z.boolean(),
+  available: z.boolean(),
+  reason: z.string().nullable().optional(),
+  voice: z.string().nullable().optional(),
+  max_duration_s: z.number().nullable().optional(),
+  seconds_left_today: z.number().nullable().optional(),
+  price: VoicePriceTable.nullable().optional(),
+});
+export type VoiceAvailability = z.infer<typeof VoiceAvailability>;
+
+export const VoiceStarted = z.object({ call: VoiceCall, socket_path: z.string() });
+export type VoiceStarted = z.infer<typeof VoiceStarted>;

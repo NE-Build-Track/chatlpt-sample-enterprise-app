@@ -9,12 +9,14 @@ export function Composer({
   streaming = false,
   disabled = false,
   autoFocus = true,
+  placeholder,
 }: {
   onSend: (text: string) => void | Promise<void>;
   onStop?: () => void;
   streaming?: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
+  placeholder?: string;
 }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -50,7 +52,7 @@ export function Composer({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder={disabled ? "Chat is unavailable" : "Message ChatLPT"}
+          placeholder={placeholder ?? (disabled ? "Chat is unavailable" : "Message ChatLPT")}
           aria-label="Message"
           disabled={disabled}
           className="min-h-10 max-h-60 flex-1 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0"

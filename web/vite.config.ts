@@ -9,7 +9,7 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   server: {
     port: 5173,
-    proxy: { "/api": { target: process.env.CHATLPT_DEV_API ?? "http://localhost:3050", changeOrigin: false } },
+    proxy: { "/api": { target: process.env.CHATLPT_DEV_API ?? "http://localhost:3050", changeOrigin: false, ws: true } },
   },
   build: { outDir: "dist", sourcemap: true },
 });

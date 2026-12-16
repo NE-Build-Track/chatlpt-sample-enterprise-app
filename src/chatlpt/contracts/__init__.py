@@ -43,6 +43,16 @@ from chatlpt.contracts.identity import (
     SessionClaims,
     User,
 )
+from chatlpt.contracts.voice import (
+    EngineEnding,
+    VoiceAvailability,
+    VoiceCall,
+    VoiceCallState,
+    VoiceEnding,
+    VoicePriceTable,
+    VoiceSetup,
+    VoiceStarted,
+)
 
 __all__ = [
     "UNCLAIMED_PREFIX",
@@ -55,6 +65,7 @@ __all__ = [
     "Contract",
     "Conversation",
     "Currency",
+    "EngineEnding",
     "GeneratedImage",
     "ImagePriceTable",
     "LedgerKind",
@@ -83,6 +94,13 @@ __all__ = [
     "UsageRecord",
     "UsageTotals",
     "User",
+    "VoiceAvailability",
+    "VoiceCall",
+    "VoiceCallState",
+    "VoiceEnding",
+    "VoicePriceTable",
+    "VoiceSetup",
+    "VoiceStarted",
     "WholesaleCost",
     "WholesaleStatus",
 ]

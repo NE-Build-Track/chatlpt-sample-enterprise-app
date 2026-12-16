@@ -1,0 +1,6 @@
+{
+  "currency": "USD",
+  "per_minute": "0.08",
+  "effective_date": "2026-12-15",
+  "source": "ChatLPT's own flat price for a voice call, charged per second of the call's live time. Set by the owner on 2026-12-15, in line with what voice agent platforms charge per minute; the network's cost is read from the engine (D29)."
+}

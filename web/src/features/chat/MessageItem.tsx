@@ -2,7 +2,7 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { ChevronDown, ChevronRight, Copy } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Mic } from "lucide-react";
 import type { GeneratedImage, Message } from "@/api/schemas";
 import { Download } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -26,7 +26,10 @@ export function MessageItem({
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">{message.content}</div>
+        <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">
+          {message.voice_call_id && <Mic className="mr-1.5 inline size-3.5 text-muted-foreground" aria-label="Spoken" />}
+          {message.content}
+        </div>
       </div>
     );
   }
@@ -51,6 +54,12 @@ export function MessageItem({
           <p className="text-muted-foreground">Thinking…</p>
         ) : null}
       </div>
+      {message.voice_call_id && (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Mic className="size-3" aria-hidden /> Spoken
+          {message.finish_reason === "interrupted" ? " · interrupted: this is what you heard" : ""}
+        </p>
+      )}
       {message.state === "failed" && <p className="text-sm text-destructive">This reply failed: {message.error ?? "unknown error"}</p>}
       {message.state === "uncertain" && (
         <p className="text-sm text-destructive">
@@ -73,7 +82,7 @@ export function MessageItem({
           )}
         </div>
       )}
-      {message.state === "complete" && <CostLine message={message} />}
+      {message.state === "complete" && !message.voice_call_id && <CostLine message={message} />}
     </div>
   );
 }

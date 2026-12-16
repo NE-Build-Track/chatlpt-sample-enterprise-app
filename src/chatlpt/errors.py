@@ -89,3 +89,18 @@ class NotImplementedYet(AppError):
     """A reserved feature (501). Loud, never silent."""
 
     status_code = 501
+
+
+class VoiceRefused(AppError):
+    """A voice call could not start or carry on, with the reason the user sees (plan 09, D32).
+
+    ``ending`` is one of ``contracts.VoiceEnding``: ``busy``, ``allowance_exhausted``, ``unavailable``,
+    ``setup_failed``. 503: try again later, or (``allowance_exhausted``) ask an admin.
+    """
+
+    status_code = 503
+
+    def __init__(self, ending: str, message: str, retry_after_s: int = 10) -> None:
+        super().__init__(message)
+        self.ending = ending
+        self.retry_after_s = retry_after_s

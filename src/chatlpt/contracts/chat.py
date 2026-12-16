@@ -83,6 +83,7 @@ class Message(Contract):
     continues_message_id: UUID | None = None  # a "continue generating" segment of that assistant message
     dropped_turns: int | None = None  # earlier turns left out to fit the model's context window
     error: str | None = None
+    voice_call_id: UUID | None = None  # spoken in this voice call (D32); its transcript, not typed text
     created_at: datetime
 
 

@@ -32,6 +32,7 @@ CONFINED: dict[str, tuple[str, ...]] = {
         "adapters/engine.py",
         "adapters/engine_actors.py",
         "adapters/engine_images.py",
+        "adapters/engine_voice.py",
         "adapters/discovery.py",
         "runtime/",
     ),

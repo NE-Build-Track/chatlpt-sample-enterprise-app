@@ -54,6 +54,15 @@ coding agents.
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
   prompt, size, retail (fal's list price per megapixel) and network cost. No image button.
 
+- **Voice chat** (plan 09, D32): **Start voice chat** above the composer opens a spoken conversation
+  with the network's voice agent (`live/voice-agent`: speech recognition, a language model and speech,
+  in one persistent runner). It speaks automatically while on (server voice detection). The user can
+  talk over a reply to interrupt it; the reply keeps what was heard and is marked interrupted. Both
+  sides' transcripts become the conversation's messages, marked spoken, and the voice continues the
+  typed conversation. Asking for a picture runs the same image tool. A call is capped
+  (`CHATLPT_VOICE_MAX_CALL_S`) and each user has a daily voice time; the price per minute and its date
+  are shown before a call. Hidden unless the operator enabled voice for the account.
+
 ### Usage and cost
 
 Every assistant message records, and the UI shows:

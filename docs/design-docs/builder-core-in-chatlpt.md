@@ -452,7 +452,8 @@ nothing was paid.
 
 What is safe next is the engine's to say: the adapter reads the job's `recovery` (builder-core ISS-28,
 D71) and keeps no list of failure kinds. The failure's `kind` and `reason` are still read for the user's
-words. An image is asked once more only after a runner's 400 whose recovery is `fix_request`.
+words. The voice adapter does the same for a refused open (`busy` is a `capacity` failure whose recovery
+is `retry`), and an image is asked once more only after a runner's 400 whose recovery is `fix_request`.
 
 | Engine | ChatLPT | The message | The browser |
 | --- | --- | --- | --- |

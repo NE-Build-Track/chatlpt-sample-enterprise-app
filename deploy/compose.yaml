@@ -71,9 +71,11 @@ services:
       CHATLPT_STATIC_DIR: /app/web/dist
       CHATLPT_IMAGES_DIR: /data/images
       CHATLPT_IMAGE_PRICING_FILE: /app/config/pricing/fal-flux-schnell.json
+      CHATLPT_VOICE_PRICING_FILE: /app/config/pricing/voice-agent.json
       LPB_DATABASE_URL: sqlite+aiosqlite:////data/livepeer-builder.db
       LPB_HTTP_HOST: 127.0.0.1
       LPB_DISCOVERY_URL: http://discovery:8939/discovery  # required (builder-core D63); the signer only signs
+      LPB_DISCOVERY_INTERVAL_S: "5"  # with discovery's 5 s, a hung-up voice slot is offered again within ~10 s
     ports: ["127.0.0.1:${CHATLPT_PORT:-3050}:3050"]
     volumes: [chatlpt-data:/data]
     depends_on: [signer, discovery]

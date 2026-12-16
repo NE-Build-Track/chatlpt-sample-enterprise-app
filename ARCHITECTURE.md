@@ -97,6 +97,8 @@ Each third-party package is confined to one module (enforced by `tests/structure
   reads livepeer/node's `livepeer-discovery` at `LPB_DISCOVERY_URL`, builder-core D63), keeps runners
   advertising our apps whose URL is on an approved orchestrator's host, and remembers each runner's
   `metadata` (`model_id`, `max_context`) for the context window.
+- A voice call is one engine session (`sessions.open/forward/connect/close`, builder-core ISS-27, D32),
+  wrapped by `adapters/engine_voice.py` behind the `VoiceBackend` port; no other engine call carries it.
 - A reply is `jobs.stream` (D2, plan-06): SSE bytes as the runner produces them. Before 19 October it
   was `jobs.run` in immediate mode (one buffered body); only `adapters/engine.py` changed.
 
@@ -119,3 +121,32 @@ When the model answers with a `generate_image` tool call instead of text, the sa
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the
 engine, fetches the bytes from the runner's temporary URL onto the volume and writes the image's own
 ledger row, and a second model call with the tool result produces the caption as a separate message.
+
+## A voice call, end to end
+
+Plan 09, D32. The browser never sees the runner, the engine session or the runner's secret.
+
+1. `POST /api/conversations/{id}/voice`: `services/voice.py` checks the operator's flag, the
+   conversation's owner, one active call per user and today's voice time, and keeps the call as
+   `starting`. Nothing is paid yet; a repeat returns the same call.
+2. The browser opens `/api/voice/calls/{id}/socket`. `http/routes_voice.py` refuses it before accepting
+   unless the cookie, the `Origin` and the call's owner all match.
+3. The service builds the session's setup (`services/voice_prompt.py`: the spoken prompt, the
+   conversation so far, the image tool) and asks the `VoiceBackend` port to open. `adapters/engine_voice.py`
+   calls `sessions.open` for the user's actor (paid from their allocation, D31), `sessions.forward` for the
+   runner's `POST /session`, and `sessions.connect` for `GET /realtime`. The engine reserves through the
+   approved discovery, signs within the price ceiling, renews, keeps the runner alive and relays.
+4. `services/voice_relay.py` relays both ways: the browser's audio and its few allowed events to the
+   runner, the runner's audio, transcript and turn events back. It keeps each transcript as a message once
+   (its id derives from the call and the runner's item), keeps what was heard of an interrupted reply,
+   and runs `generate_image` once per runner call id through `services/images.py`.
+5. The first ending wins: hangup, the browser leaving, the call's cap or the user's daily time, or the
+   engine's own ending. `_finish` closes the session (funding stops) and keeps the ending, the live
+   seconds and the call's retail ledger row in one transaction, once. Only a call's own run ends it once
+   its socket has claimed it: a hang-up, the watchdog or a shutdown asks that run to stop, and ends the
+   row itself only while the call still waits for a socket. The call's lock tells the two apart. At
+   startup, calls a crash left are closed and ended `abandoned`; at shutdown, open calls end before the
+   engine stops.
+
+Class and sequence diagrams of all of this, with the builder-core classes on the other side of the
+boundary, are in [docs/design-docs/builder-core-in-chatlpt.md](docs/design-docs/builder-core-in-chatlpt.md).

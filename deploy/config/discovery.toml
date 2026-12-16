@@ -14,4 +14,7 @@ Nodes = [
   "https://hky.eliteencoder.net:8936",
   "https://ai1.eliteencoder.net:8936",
 ]
-RefreshInterval = "30s"
+# A persistent runner frees its slot at once when a call hangs up, but the app sees it only once both this
+# refresh and the engine's (LPB_DISCOVERY_INTERVAL_S) have run: 30 s and 15 s kept the next call "busy"
+# for up to 45 s (9 December 2026). Five nodes every 5 s is light.
+RefreshInterval = "5s"

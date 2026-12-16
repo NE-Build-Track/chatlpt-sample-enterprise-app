@@ -88,6 +88,14 @@ The pin's migration head is still `0022`.
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
 | Timeout after payment | The reply is marked uncertain; its network cost shows once the engine has it, and counts as failed network spend. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
+| Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
+| Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |
+| Voice: the call reaches its cap, or today's voice time | Ends `max_duration` or `quota`; silence counts. |
+| Voice: the user hangs up while the call connects | Ends `hangup`. Before the session is asked for, nothing is paid; while it opens, it is closed as soon as it is open. |
+| Voice: the runner reports an error | Logged as `voice.runner_error` with its code; its text is not sent to the browser, as it can name the runner's address. The call goes on. |
+| Voice: the browser drops | Ends `disconnected`; the session is closed at once, so funding stops. |
+| Voice: the user talks over a reply, or hangs up while one is spoken | The page cuts the reply at what was heard, measured in the reply's own audio, also in the silence between a slow runner's bursts; the heard part is kept, marked `interrupted`. A hang-up waits up to 3 s for the runner's answer to that cut; an error about anything else does not end the wait. A reply still being spoken when the cap, the day's voice time, a dropped browser or a restart ends the call is not kept. |
+| Voice: ChatLPT restarts | On a clean stop uvicorn closes every browser socket with `1012` before the app's shutdown runs; the relay reads `1012` as the server's own stop, ends the call `engine_stopped` and closes its session. The browser gets no `chatlpt.ended` frame and shows the ending from the close code. A crash leaves the row `live`; the next start ends it `abandoned`, for which the customer pays nothing and uses none of their daily time (D32), and the engine recovers the session as `interrupted`. Both seen live on 2026-12-08. A session close that fails is logged and the call still ends, so the user is never left `busy`. |
 | Engine not configured (dev without the stack) | `/readyz` degraded; chat disabled with a banner. |
 
 ## Per-worktree boot

@@ -11,10 +11,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from chatlpt.contracts import AppHealth
-from chatlpt.errors import AppError, ChatUnavailable, TooManyAttempts
+from chatlpt.errors import AppError, ChatUnavailable, TooManyAttempts, VoiceRefused
 from chatlpt.http.routes_admin import admin_router
 from chatlpt.http.routes_auth import auth_router, oauth_redirect_uris
 from chatlpt.http.routes_chat import chat_router
+from chatlpt.http.routes_voice import voice_router
 from chatlpt.http.sessions import Sessions, current_user_dependency
 from chatlpt.runtime import Application, package_version
 
@@ -63,6 +64,7 @@ def create_app(app: Application, *, manage_lifecycle: bool = True) -> FastAPI:
     api.include_router(auth_router(app, sessions, current_user))
     api.include_router(chat_router(app, current_user))
     api.include_router(admin_router(app, current_user))
+    api.include_router(voice_router(app, sessions, current_user))
     _mount_static(api, Path(app.settings.static_dir))
     return api
 
@@ -81,11 +83,12 @@ def _check_public_base_url(url: str) -> None:
 def _install_error_handlers(api: FastAPI) -> None:
     @api.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:
-        retry = isinstance(exc, ChatUnavailable | TooManyAttempts)
+        retry = isinstance(exc, ChatUnavailable | TooManyAttempts | VoiceRefused)
         headers = {"Retry-After": str(exc.retry_after_s)} if retry else None  # type: ignore[attr-defined]
-        return JSONResponse(
-            {"error": str(exc), "type": type(exc).__name__}, status_code=exc.status_code, headers=headers
-        )
+        body: dict[str, str] = {"error": str(exc), "type": type(exc).__name__}
+        if isinstance(exc, VoiceRefused):
+            body["ending"] = exc.ending
+        return JSONResponse(body, status_code=exc.status_code, headers=headers)
 
 
 def _mount_static(api: FastAPI, static_dir: Path) -> None:

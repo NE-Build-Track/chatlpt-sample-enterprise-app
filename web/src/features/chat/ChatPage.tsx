@@ -11,6 +11,8 @@ import { MessageItem } from "./MessageItem";
 import { formatMoney, networkSpent } from "@/features/usage/format";
 import { ThinkingSelect } from "./ThinkingSelect";
 import { Welcome } from "./Welcome";
+import { VoiceBar } from "@/features/voice/VoiceBar";
+import { useVoiceCall } from "@/features/voice/useVoiceCall";
 
 type Live = { message: Message; content: string; reasoning: string };
 
@@ -27,6 +29,8 @@ export function ChatPage() {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+  const voice = useVoiceCall(conversationId);
+  const startVoice = voice.start;
 
   const run = useCallback(
     async (events: (signal: AbortSignal) => AsyncGenerator<import("@/api/schemas").ReplyEvent>) => {
@@ -97,13 +101,18 @@ export function ChatPage() {
   );
 
   useEffect(() => {
-    const initial = (location.state as { initialMessage?: string } | null)?.initialMessage;
-    if (initial && !started.current && conversation.data) {
+    const state = location.state as { initialMessage?: string; startVoice?: boolean } | null;
+    if (started.current || !conversation.data) return;
+    if (state?.initialMessage) {
       started.current = true;
       window.history.replaceState({}, "");
-      void send(initial);
+      void send(state.initialMessage);
+    } else if (state?.startVoice) {
+      started.current = true; // "Start voice chat" on a new chat: the conversation exists now
+      window.history.replaceState({}, "");
+      startVoice();
     }
-  }, [location.state, conversation.data, send]);
+  }, [location.state, conversation.data, send, startVoice]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -157,17 +166,19 @@ export function ChatPage() {
           <div ref={bottom} />
         </div>
       </div>
-      {totals && totals.replies > 0 && (
+      {totals && (totals.replies > 0 || totals.voice_calls > 0) && (
         <p className="px-4 pb-1 text-center text-xs text-muted-foreground">
-          Conversation · {totals.replies} replies · retail {formatMoney(totals.retail)} · network {formatMoney(networkSpent(totals))}
+          Conversation · {totals.replies} replies{totals.voice_calls > 0 ? ` · ${totals.voice_calls} voice calls` : ""} · retail {formatMoney(totals.retail)} · network {formatMoney(networkSpent(totals))}
           {totals.wholesale_pending > 0 ? ` (+${totals.wholesale_pending} pending)` : ""}
         </p>
       )}
+      <VoiceBar call={voice} />
       <Composer
         onSend={send}
         onStop={() => abort.current?.abort()}
         streaming={busy}
-        disabled={model.data?.chat_available === false}
+        disabled={model.data?.chat_available === false || voice.active}
+        placeholder={voice.active ? "On a voice call: just talk" : undefined}
       />
     </div>
   );

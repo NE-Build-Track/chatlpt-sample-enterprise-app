@@ -546,6 +546,18 @@
               }
             ]
           },
+          "voice_call_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Call Id"
+          },
           "wholesale": {
             "anyOf": [
               {
@@ -986,6 +998,11 @@
             ],
             "title": "User Id"
           },
+          "voice_calls": {
+            "default": 0,
+            "title": "Voice Calls",
+            "type": "integer"
+          },
           "wholesale": {
             "$ref": "#/components/schemas/Money"
           },
@@ -1123,6 +1140,273 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceAvailability": {
+        "additionalProperties": false,
+        "description": "What the composer needs to offer **Start voice chat**.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_duration_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration S"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoicePriceTable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "seconds_left_today": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Left Today"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice"
+          }
+        },
+        "required": [
+          "enabled",
+          "available"
+        ],
+        "title": "VoiceAvailability",
+        "type": "object"
+      },
+      "VoiceCall": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ending": {
+            "anyOf": [
+              {
+                "enum": [
+                  "closed",
+                  "idle",
+                  "max_duration",
+                  "released",
+                  "funding_stopped",
+                  "engine_stopped",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "hangup",
+                  "disconnected",
+                  "quota",
+                  "busy",
+                  "allowance_exhausted",
+                  "unavailable",
+                  "setup_failed",
+                  "abandoned",
+                  "never_connected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ending"
+          },
+          "first_audio_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Audio Ms"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "live_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live At"
+          },
+          "max_duration_s": {
+            "title": "Max Duration S",
+            "type": "integer"
+          },
+          "retail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "state": {
+            "enum": [
+              "starting",
+              "live",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "conversation_id",
+          "state",
+          "max_duration_s",
+          "voice",
+          "created_at"
+        ],
+        "title": "VoiceCall",
+        "type": "object"
+      },
+      "VoicePriceTable": {
+        "additionalProperties": false,
+        "description": "ChatLPT's own dated retail rate for voice, disclosed before a call starts (plan 09 step 4).",
+        "properties": {
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "effective_date": {
+            "title": "Effective Date",
+            "type": "string"
+          },
+          "per_minute": {
+            "title": "Per Minute",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "per_minute",
+          "effective_date",
+          "source"
+        ],
+        "title": "VoicePriceTable",
+        "type": "object"
+      },
+      "VoiceStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "$ref": "#/components/schemas/VoiceCall"
+          },
+          "socket_path": {
+            "title": "Socket Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call",
+          "socket_path"
+        ],
+        "title": "VoiceStarted",
         "type": "object"
       },
       "WholesaleCost": {
@@ -1832,6 +2116,49 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/voice": {
+      "post": {
+        "operationId": "start_api_conversations__conversation_id__voice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
     "/api/model": {
       "get": {
         "operationId": "model_api_model_get",
@@ -1871,6 +2198,113 @@
         "summary": "My Usage",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/api/voice": {
+      "get": {
+        "operationId": "availability_api_voice_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Availability",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/api/voice/calls/{call_id}": {
+      "get": {
+        "operationId": "get_call_api_voice_calls__call_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceCall"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Call",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/api/voice/calls/{call_id}/end": {
+      "post": {
+        "operationId": "end_api_voice_calls__call_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceCall"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End",
+        "tags": [
+          "voice"
         ]
       }
     },
