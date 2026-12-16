@@ -10,6 +10,7 @@ from chatlpt.testing.fakes import (
     StaticImagePrices,
     StaticPrices,
 )
+from chatlpt.testing.jobs import ScriptedPicture, ScriptedPictureJobs
 from chatlpt.testing.voice import FakeClientSocket, FakeVoiceBackend, FakeVoiceLink, StaticVoicePrices
 
 __all__ = [
@@ -22,6 +23,8 @@ __all__ = [
     "PlainHasher",
     "ScriptedBackend",
     "ScriptedImageBackend",
+    "ScriptedPicture",
+    "ScriptedPictureJobs",
     "StaticImagePrices",
     "StaticPrices",
     "StaticVoicePrices",

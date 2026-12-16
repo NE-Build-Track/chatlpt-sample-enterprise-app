@@ -91,13 +91,13 @@ class UsageRecord(Contract):
     """One paid job's entry in the retail book; the network book is the engine's, joined by ``job_id`` (D29).
 
     ``message_id`` is the record key: the assistant message for a chat job, the image id for an
-    image job (``kind``).
+    image job (``kind``), the call id for a voice call.
     """
 
     message_id: UUID
     kind: LedgerKind = "chat"
     user_id: UUID
-    conversation_id: UUID
+    conversation_id: UUID | None  # None: a picture asked for outside a chat (D44)
     job_id: UUID | None
     usage: TokenUsage
     retail: Money
