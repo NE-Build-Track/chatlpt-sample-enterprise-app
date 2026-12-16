@@ -15,9 +15,9 @@
 
 A ChatGPT-style chat application that runs its model on the **Livepeer network** through the
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine, pays
-orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and shows two
-numbers under every reply: what the network actually charged (**wholesale**) and what the customer
-pays (**retail**).
+orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and keeps two
+books: what the customer pays (**retail**), shown under every reply, and what the network actually
+charged (**wholesale**), shown beside it to admins only (D42).
 
 It is a **sample enterprise application**: a reference for embedding the engine in a Python backend,
 and a reference for building such an app agent-first, where the repository is the system of record.
@@ -61,9 +61,9 @@ and plans checked in as artifacts.
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price
-  (one flat price per picture, $0.005, D41) and the network cost.
-- Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
-  Qwen list prices; **wholesale** cost from the engine once Batteries reports it.
+  (one flat price per picture, $0.005, D41).
+- Under each reply: prompt, completion and reasoning tokens, and what the user pays, from Alibaba
+  Cloud's Qwen list prices.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
 - **From other apps:** ask ChatLPT from Claude Code, ChatGPT or another MCP app, signed in with a company
   account, with the same history and prices (D39, [setup](docs/RELIABILITY.md#use-from-mcp-apps)).
@@ -105,8 +105,8 @@ Browser ──session cookie──▶ chatlpt (FastAPI + static React)
 A reply: the route authenticates the session, the chat service builds the message list within the
 derived context window, the engine adapter runs the paid job with `stream_options.include_usage`,
 chunks go to the browser as server-sent events and are saved on completion with token counts, the
-retail cost is computed from the price table, and the network cost is read from the engine whenever
-the reply is shown (D29); nothing copies it. If the browser leaves mid-reply, the app keeps reading so the paid reply is
+retail cost is computed from the price table. The network cost stays in the engine and is read when an
+admin looks at it (D29, D42); nothing copies it. If the browser leaves mid-reply, the app keeps reading so the paid reply is
 not lost.
 
 ## Conventions

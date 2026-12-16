@@ -117,8 +117,11 @@ Each third-party package is confined to one module (enforced by `tests/structure
 5. On completion the assistant message is stored with the job id, token counts and the retail cost
    computed from the price table. A failed reply that was paid keeps its job id too. The engine is
    told the token counts through `report_usage`.
-6. Network cost is never stored. `services/network.py` reads it from the engine whenever a message,
-   an image or a total is shown: `costs.for_job` per job and `costs.summary` per user (D29).
+6. Network cost is never stored, and never sent to a user. `services/network.py` reads it from the engine:
+   `costs.summary` per user for the admin page and an admin's `chatlpt_usage`, and `costs.for_job` for each reply
+   of the last hour, every five minutes, to log a warning when one cost more than its price (D29, D41, D42).
+   What a user is sent has no field for it: `Message`, `GeneratedImage` and `UsageTotals` are retail, and
+   `BothBooks` is for admins.
 
 When the model answers with a `generate_image` tool call instead of text, the same pipeline branches:
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the

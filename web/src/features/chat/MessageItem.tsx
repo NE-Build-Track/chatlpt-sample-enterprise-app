@@ -7,7 +7,7 @@ import type { GeneratedImage, Message } from "@/api/schemas";
 import { Download } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { describeWholesale, formatMoney, formatTokens } from "@/features/usage/format";
+import { formatMoney, formatTokens } from "@/features/usage/format";
 import { cn } from "@/lib/utils";
 
 export function MessageItem({
@@ -63,7 +63,7 @@ export function MessageItem({
       {message.state === "failed" && <p className="text-sm text-destructive">This reply failed: {message.error ?? "unknown error"}</p>}
       {message.state === "uncertain" && (
         <p className="text-sm text-destructive">
-          Payment went out but the reply did not arrive. The network cost, if any, will show here when it is known.
+          The reply did not arrive. You were not charged for it.
         </p>
       )}
       {message.state === "complete" && message.finish_reason === "length" && (
@@ -104,14 +104,13 @@ function ImageBlock({ message, streaming }: { message: Message; streaming: boole
         ))}
       </div>
       {message.state === "failed" && <p className="text-sm text-destructive">The image could not be generated: {message.error ?? "unknown error"}</p>}
-      {message.state === "uncertain" && <p className="text-sm text-destructive">Payment went out but the image did not arrive.</p>}
+      {message.state === "uncertain" && <p className="text-sm text-destructive">The image did not arrive. You were not charged for it.</p>}
     </div>
   );
 }
 
 function ImageCard({ image }: { image: GeneratedImage }) {
   const src = `/api/images/${image.id}`;
-  const wholesale = describeWholesale(image.wholesale);
   const portrait = image.height > image.width;
   return (
     <figure className={cn("overflow-hidden rounded-xl border bg-muted", portrait ? "w-72" : "w-96 max-w-full")}>
@@ -123,7 +122,7 @@ function ImageCard({ image }: { image: GeneratedImage }) {
       <figcaption className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="min-w-0 flex-1 cursor-default break-words">{image.width}×{image.height} · retail {formatMoney(image.retail)} · {wholesale.label}</span>
+            <span className="min-w-0 flex-1 cursor-default break-words">{image.width}×{image.height} · {formatMoney(image.retail)}</span>
           </TooltipTrigger>
           <TooltipContent className="max-w-sm">
             <p className="mb-1 font-medium">Prompt</p>
@@ -165,7 +164,6 @@ function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
 
 function CostLine({ message }: { message: Message }) {
   const usage = message.usage;
-  const wholesale = describeWholesale(message.wholesale);
   const copy = () => void navigator.clipboard?.writeText(message.content);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -180,18 +178,9 @@ function CostLine({ message }: { message: Message }) {
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="cursor-default">retail {formatMoney(message.retail)}</span>
+          <span className="cursor-default">{formatMoney(message.retail)}</span>
         </TooltipTrigger>
         <TooltipContent>What this reply costs you: its tokens at Alibaba Cloud's list price for Qwen3.8-27B.</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className={cn("cursor-default", wholesale.pending && "animate-pulse")}>{wholesale.label}</span>
-        </TooltipTrigger>
-        <TooltipContent>
-          What the Livepeer network charged for this reply{message.orchestrator_url ? ` (${message.orchestrator_url})` : ""}.
-          {wholesale.pending ? " Arrives once the clearinghouse reports usage." : ""}
-        </TooltipContent>
       </Tooltip>
       <button onClick={copy} aria-label="Copy reply" className="ml-auto rounded p-1 hover:bg-accent hover:text-foreground">
         <Copy className="size-3.5" />

@@ -370,6 +370,7 @@ class Application:
         self._stop.clear()
         self._tasks = [
             asyncio.create_task(self._retention_loop(), name="image-retention"),
+            asyncio.create_task(self._above_retail_loop(), name="above-retail"),
         ]
         _LOG.info(
             "application started",
@@ -408,6 +409,18 @@ class Application:
                 _LOG.exception("image retention failed", extra={"event": "images.retention_crashed"})
             with contextlib.suppress(asyncio.TimeoutError, TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=3600)
+
+    async def _above_retail_loop(self) -> None:
+        """Hold the last hour's replies against what the network charged for them (D41). The engine has a cost
+        within a minute or so; the hour is for a clearinghouse that was away."""
+        while not self._stop.is_set():
+            try:
+                now = self.clock.now()
+                await self.network.warn_above_retail(now - timedelta(hours=1), now)
+            except Exception:
+                _LOG.exception("cost check failed", extra={"event": "billing.cost_check_crashed"})
+            with contextlib.suppress(asyncio.TimeoutError, TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), timeout=300)
 
     async def health(self) -> AppHealth:
         checks: list[Check] = []
