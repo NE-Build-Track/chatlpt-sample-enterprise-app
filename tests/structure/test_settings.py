@@ -6,6 +6,7 @@ variables, and the composition root decides where configuration comes from.
 """
 
 import ast
+import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "chatlpt"
@@ -44,3 +45,10 @@ def test_only_config_reads_the_environment() -> None:
         "an EngineSettings (LPB_*) as a parameter. cli.py, the composition root, builds both: "
         "Settings.from_env() and runtime.engine_settings_from_env()."
     )
+
+
+def test_the_env_example_has_no_comment_after_an_empty_setting() -> None:
+    """Compose reads ``NAME=   # why`` as the value ``# why``, and a copy of the file then does not start."""
+    example = Path(__file__).resolve().parents[2] / "deploy" / ".env.example"
+    wrong = [line for line in example.read_text().splitlines() if re.match(r"[A-Z_]+=\s+#", line)]
+    assert not wrong, f"move each comment to the line above its setting in deploy/.env.example: {wrong}"
