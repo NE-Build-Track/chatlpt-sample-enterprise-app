@@ -29,7 +29,7 @@ an example and not a policy.
 4. A security review, with fixes. Done.
 5. The guide, this plan, D43 for the owner's review. Done.
 6. On top of ISS-34: the jobs pages for a company account, and a second run. Done.
-7. The owner's review of D43.
+7. The owner's review of D43. Done: accepted 2026-12-16.
 
 ## Acceptance
 
@@ -81,6 +81,11 @@ in compose project `chatlpt-iss33` with the services `chatlpt` and `keycloak` al
 alice's session cookie across the setting: with `company` her account, jobs and conversations answered 200; with
 `local` all three answered 401 ("this account signs in with a company account, not offered here now"); with
 `both`, and with `company` again, 200. The stack, its volumes and the image were removed afterwards.
+
+2026-12-16 — **A paid reply from a company account.** With the branch at `8fbeee6` and the local Keycloak, alice signed in through
+a browser and one chat reply was paid on the real network: $0.0003095 retail, and $0.000139 to the network, shown only on the
+admin page. ChatLPT now also asks the issuer for the `profile` scope, as most send the person's name only then; before that
+run, `verify_access.py` passed 31 of 31 with it at `a8d23d3`. A paid `chatlpt_ask` over MCP was not tried.
 
 ## Decision log
 

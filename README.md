@@ -84,7 +84,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
-| A deployment may sign people in with its company's issuer instead, through the engine's access contract; one tenant per deployment (proposed) | D43 |
+| A deployment may sign people in with its company's issuer instead, through the engine's access contract; one tenant per deployment | D43 |
 | One approved orchestrator runs the chat app today | D8, D40 |
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
 | SQLite for the app and the embedded engine | D11 |
