@@ -62,6 +62,29 @@ set `CHATLPT_TENANT_ID` to that id by hand (do not run `first-run.sh` again, whi
 grant), and fund the grant: the old bootstrap gave the whole amount to the shared allocation, so the grant
 may have nothing left to allot. Without `CHATLPT_TENANT_ID` the app starts with the engine off.
 
+## Running as an enterprise worker (D34)
+
+ChatLPT can pay through a clearinghouse somebody else operates, as one tenant of it, instead of running its
+own payment stack. The operator creates the tenant with a funded grant and hands over its admin key. The
+settings are the "enterprise worker" block at the end of `deploy/.env.example`:
+
+- `LPB_ROLE=work`, with `LPB_CLEARINGHOUSE_URL`, `LPB_CLEARINGHOUSE_TOKEN` (the tenant's admin key) and
+  `LPB_CLEARINGHOUSE_TENANT_ID`; `LPB_SIGNER_URL` is the operator's signer.
+- `CHATLPT_TENANT_ID` is the same tenant. ChatLPT refuses to start when the two settings differ. It does not
+  ask whose token it was given: the engine refuses another tenant's (403) at the first payment, and the free
+  check below says so before that.
+- No `LPB_BATTERIES_*`: the worker refuses them. Runners come from the clearinghouse's own list unless
+  `LPB_DISCOVERY_URL` is set, and ChatLPT's filter (D8, D33) applies to it as it does anywhere.
+
+Run a worker with `uv run chatlpt serve`. `deploy/compose.yaml` is not set up for one: it sets
+`LPB_DISCOVERY_URL` to its own discovery service, which wins over `.env`, and starts a clearinghouse and a
+signer the worker would not use.
+
+`uv run lpb payments check` tests the grant, the usage, the signer and the runner list for free; run it
+before the first start. Users are allotted from the tenant's grant as above. A user already allotted by
+another engine with its own database cannot pay here (builder-core #242): the app answers that chat is
+unavailable. Keep the engine's database with the app.
+
 ## Prerequisites
 
 A payer account with a funded TicketBroker deposit and reserve on Arbitrum One, and an RPC URL.

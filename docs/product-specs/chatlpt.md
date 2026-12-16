@@ -35,7 +35,8 @@ coding agents.
 
 - Looks and behaves like ChatGPT: a conversation sidebar, a composer, Markdown replies with code
   blocks, a stop button, and a collapsible **Thinking** block when the model returns reasoning (D15).
-- One model: `blueclaw/chat/qwen3.8-27b`, served by vLLM on the approved orchestrators (D8).
+- One model at a time: the network app `chat` (Qwen2.5-7B, D36), served by vLLM on an approved orchestrator
+  (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner advertises.
 - Replies stream token by token through the engine (D1).
 - A reply cut off at the output limit offers **Continue generating** (D24); the continuation is a new
   segment that renders attached to the reply. Each conversation has a **thinking level**, off to high.
@@ -50,7 +51,7 @@ coding agents.
 - On a phone the sidebar is a slide-in drawer opened from the header button.
 
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
-  to draw; the app runs `comfystream/fal-flux-schnell` through the engine, stores the file on the
+  to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
   prompt, size, retail (fal's list price per megapixel) and network cost. No image button.
 

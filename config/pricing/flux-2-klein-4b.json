@@ -1,4 +1,6 @@
 {
+  "app": "text-to-image",
+  "api": "openai",
   "model": "fal-ai/flux-2/klein/4b",
   "vendor": "fal.ai",
   "region": "global",

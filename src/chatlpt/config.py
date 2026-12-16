@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import Field, SecretStr
 
-from chatlpt.contracts import Contract
+from chatlpt.contracts import Contract, ImageApi
 
 _LOG = logging.getLogger(__name__)
 ENV_PREFIX = "CHATLPT_"
@@ -46,7 +46,7 @@ class Settings(Contract):
     github_client_secret: SecretStr | None = None
 
     # the model
-    chat_app: str = "blueclaw/chat/qwen3.8-27b"
+    chat_app: str = "chat"  # D36
     # D8: only runners on these orchestrators are offered to the engine (comma-separated URLs)
     approved_orchestrators: str = (
         "https://orch-us-central.xodeapp.xyz:18935,https://us-central-metrics.speedybird.xyz:28935,"
@@ -73,14 +73,14 @@ class Settings(Contract):
     history_turn_limit: int = Field(default=60, ge=1)
 
     # images (D25): the assistant draws through a tool call; the app runs the image app and keeps the file
-    image_app: str = "comfystream/fal-flux-schnell"
-    # The format the image app speaks (D30): "fal" is the fal FLUX app; "openai" is a runner with the
-    # openai.images.v1 profile, such as the app text-to-image.
-    image_api: Literal["fal", "openai"] = "fal"
+    image_app: str = "text-to-image"  # D37
+    # The format the image app speaks (D30): "openai" is a runner with the openai.images.v1 profile, such as
+    # the default app; "fal" is the fal FLUX app, comfystream/fal-flux-schnell.
+    image_api: ImageApi = "openai"
     tools_enabled: bool = True
     images_dir: str = "./.local/images"
     image_retention_days: int = Field(default=30, ge=1)
-    image_pricing_file: str = "config/pricing/fal-flux-schnell.json"
+    image_pricing_file: str = "config/pricing/flux-2-klein-4b.json"
 
     # voice (plan 09, D32): a spoken call with the network's persistent voice runner, relayed by ChatLPT
     voice_enabled: bool = False  # the operator's flag; off until a funded account is chosen for rollout

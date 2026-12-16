@@ -18,7 +18,7 @@ from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.adapters.pricing_voice import FileVoicePriceSource
 from chatlpt.config import Settings
-from chatlpt.contracts import AppHealth, ChatParams, Check, PriceTable
+from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, PriceTable
 from chatlpt.protocols import (
     AppStore,
     ChatBackend,
@@ -54,6 +54,31 @@ def package_version() -> str:
         return version("chatlpt")
     except PackageNotFoundError:
         return "0.0.0"
+
+
+def _check_tenant(settings: Settings, engine_settings: EngineSettings | None) -> None:
+    """A worker pays as one tenant of its clearinghouse, and ChatLPT allots its users as one tenant: the
+    same one, or the clearinghouse refuses every allotment."""
+    if engine_settings is None or engine_settings.role != "work" or settings.tenant_id is None:
+        return
+    if settings.tenant_id != engine_settings.clearinghouse_tenant_id:
+        raise ValueError(
+            f"CHATLPT_TENANT_ID ({settings.tenant_id}) and LPB_CLEARINGHOUSE_TENANT_ID "
+            f"({engine_settings.clearinghouse_tenant_id}) must be the same tenant when LPB_ROLE=work"
+        )
+
+
+def _check_picture_app(settings: Settings, priced: ImagePriceTable) -> None:
+    """The picture app, the format it speaks and its price are three settings about one app. An ``.env`` that
+    names an app and leaves another of them at its default would charge another app's price, or pay for
+    requests the app refuses, unnoticed."""
+    if settings.tools_enabled and (settings.image_app, settings.image_api) != (priced.app, priced.api):
+        raise ValueError(
+            f"the picture price file {settings.image_pricing_file} is for {priced.app}, which speaks "
+            f"{priced.api}; CHATLPT_IMAGE_APP is {settings.image_app} and CHATLPT_IMAGE_API is "
+            f"{settings.image_api}: set CHATLPT_IMAGE_APP, CHATLPT_IMAGE_API and CHATLPT_IMAGE_PRICING_FILE "
+            "for the same app"
+        )
 
 
 class Application:
@@ -148,7 +173,6 @@ class Application:
         self.network = NetworkCostService(store, backend)  # read from the engine, never copied (D29)
         self.admin = AdminService(store, self.network)
         self._prices = prices
-        self._metadata = metadata
         self._tasks: list[asyncio.Task[None]] = []
         self._stop = asyncio.Event()
 
@@ -169,6 +193,9 @@ class Application:
     async def _build(
         cls, settings: Settings, engine_settings: EngineSettings | None, opened: contextlib.AsyncExitStack
     ) -> "Application":
+        _check_tenant(settings, engine_settings)
+        image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
+        _check_picture_app(settings, image_prices.table())
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
@@ -235,7 +262,7 @@ class Application:
             metadata=metadata,
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
-            image_prices=FileImagePriceSource(Path(settings.image_pricing_file)),
+            image_prices=image_prices,
             voice_backend=voice_backend,
             voice_prices=FileVoicePriceSource(Path(settings.voice_pricing_file)),
         )
@@ -307,8 +334,6 @@ class Application:
             voice_ok, voice_reason = self.voice.ready()
             checks.append(Check(name="voice", ok=voice_ok, detail=voice_reason))
         info = await self.context.model(self.settings.chat_app)
-        if info is None and self._metadata is not None:
-            info = self._metadata.model_from_discovery(self.settings.chat_app)
         return AppHealth(
             ready=all(c.ok for c in checks if c.name == "database"),
             version=package_version(),

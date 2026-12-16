@@ -6,10 +6,10 @@ observed. Re-check before relying on one.
 | Reference | What it records |
 | --- | --- |
 | [builder-engine.md](builder-engine.md) | What ChatLPT uses from `livepeer-builder` (streaming branch, D2) in embedded mode |
-| [qwen-runner.md](qwen-runner.md) | The `blueclaw/chat/qwen3.8-27b` vLLM runner: endpoints, streaming, usage, reasoning |
+| [qwen-runner.md](qwen-runner.md) | The `blueclaw/chat/qwen3.8-27b` vLLM runner, the default until D36: endpoints, streaming, usage, reasoning |
 | [qwen-pricing.md](qwen-pricing.md) | Alibaba Cloud list prices used for the retail book |
 | [fal-pricing.md](fal-pricing.md) | fal.ai list prices for FLUX.1 [schnell] and FLUX.2 [klein] 4B, the retail book for images |
 | [orchestrators.md](orchestrators.md) | The approved orchestrators and what they advertise |
 | [payment-stack.md](payment-stack.md) | Clearinghouse Batteries and the node remote signer: pins, config, bootstrap |
 | [harness-engineering.md](harness-engineering.md) | The approach this repository follows, and where it came from |
-| [evidence/](evidence/) | Dated runtime evidence: [2026-10-19 first paid replies](evidence/2026-10-19-first-paid-replies.md), [2026-10-19 streamed replies](evidence/2026-10-19-streamed-replies.md), [2026-10-19 model-driven images](evidence/2026-10-19-model-driven-images.md), [2026-12-08 voice calls](evidence/2026-12-08-voice-calls.md), [2026-12-14 voice recovery](evidence/2026-12-14-voice-recovery.md) |
+| [evidence/](evidence/) | Dated runtime evidence: [2026-10-19 first paid replies](evidence/2026-10-19-first-paid-replies.md), [2026-10-19 streamed replies](evidence/2026-10-19-streamed-replies.md), [2026-10-19 model-driven images](evidence/2026-10-19-model-driven-images.md), [2026-12-08 voice calls](evidence/2026-12-08-voice-calls.md), [2026-12-14 voice recovery](evidence/2026-12-14-voice-recovery.md), [2026-12-14 enterprise worker](evidence/2026-12-14-enterprise-worker.md) |

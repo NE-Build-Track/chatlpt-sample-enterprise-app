@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Outlet } from "react-router";
 import { PanelLeft } from "lucide-react";
+import { useModel } from "@/api/conversations";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -13,6 +14,7 @@ export function ChatLayout() {
   const desktop = useMediaQuery("(min-width: 768px)");
   const [open, setOpen] = useState(true);
   const [drawer, setDrawer] = useState(false);
+  const name = useModel().data?.model?.model_id;
   return (
     <div className="flex h-dvh bg-background text-foreground">
       <aside
@@ -42,7 +44,7 @@ export function ChatLayout() {
           >
             <PanelLeft className="size-5" />
           </Button>
-          <span className="truncate text-sm font-medium text-muted-foreground">Qwen3.8-27B · Livepeer</span>
+          <span className="truncate text-sm font-medium text-muted-foreground">{name ? `${name} · Livepeer` : "Livepeer"}</span>
         </header>
         <main className="flex min-h-0 flex-1 flex-col">
           <Outlet />

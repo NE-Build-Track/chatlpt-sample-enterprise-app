@@ -54,6 +54,7 @@ REASONING_EFFORT: dict[ThinkingLevel, Literal["low", "medium"] | None] = {
     "medium": "medium",
     "high": None,
 }
+NO_THINKING = {"include_reasoning": False, "thinking_token_budget": None, "reasoning_effort": None}
 ThinkingBudgets = dict[ThinkingLevel, int]
 
 
@@ -99,9 +100,7 @@ class ChatService:
     def params_for(self, thinking: ThinkingLevel) -> ChatParams:
         """The conversation's thinking level applied to the configured defaults (D24)."""
         if thinking == "off":
-            return self._params.model_copy(
-                update={"include_reasoning": False, "thinking_token_budget": None, "reasoning_effort": None}
-            )
+            return self._params.model_copy(update=NO_THINKING)
         return self._params.model_copy(
             update={
                 "include_reasoning": True,
@@ -216,7 +215,9 @@ class ChatService:
         effective_max = max(MIN_OUTPUT_TOKENS, min(params.max_output_tokens, window - prompt_estimate - 64))
         params = params.model_copy(update={"max_output_tokens": effective_max})
         tools: list[ToolSpec] = [GENERATE_IMAGE] if allow_tools and self._images.available else []
-        if tools and not params.include_reasoning:
+        if not self._context.thinks(backend.app):
+            params = params.model_copy(update=NO_THINKING)
+        elif tools and not params.include_reasoning:
             # the tool decision was unreliable with thinking off (evidence 2026-10-19): think a little
             params = self.params_for("low").model_copy(update={"max_output_tokens": effective_max})
         placeholder = placeholder.model_copy(update={"dropped_turns": dropped or None})

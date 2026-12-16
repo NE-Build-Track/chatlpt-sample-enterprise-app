@@ -69,9 +69,14 @@ class WholesaleCost(Contract):
 LedgerKind = Literal["chat", "image", "voice"]
 
 
+ImageApi = Literal["fal", "openai"]  # the format a picture app speaks (D30)
+
+
 class ImagePriceTable(Contract):
     """A vendor's list price per megapixel for an image model, with provenance (D25)."""
 
+    app: str  # the runner app whose pictures are sold at this price: ``CHATLPT_IMAGE_APP``
+    api: ImageApi  # and the format that app speaks: ``CHATLPT_IMAGE_API``
     model: str
     vendor: str
     region: str

@@ -3,9 +3,10 @@ runner metadata is remembered (D8, D14)."""
 
 import dataclasses
 import json
+from decimal import Decimal
 
 import pytest
-from livepeer_builder import EngineParts, Runner
+from livepeer_builder import EngineParts, PriceInfo, Runner
 from livepeer_builder.testing import make_engine, runner
 
 from chatlpt.adapters.discovery import FilteredDiscovery
@@ -61,6 +62,16 @@ async def test_filter_keeps_only_the_chat_app_on_approved_hosts_and_remembers_me
     assert discovery.model_from_discovery("other/app") is None
 
 
+async def test_a_runner_that_left_is_no_longer_the_apps_model() -> None:
+    inner = Listed(chat("https://one.example"))
+    discovery = filtered(inner, frozenset())
+    await discovery.fetch()
+    assert discovery.model_from_discovery(APP) is not None
+    inner.runners = [chat("https://two.example", metadata=None)]  # the one left says nothing of its model
+    await discovery.fetch()
+    assert discovery.model_from_discovery(APP) is None
+
+
 async def test_empty_host_list_means_any_host_and_bad_metadata_is_ignored() -> None:
     inner = Listed(
         chat("https://anyone.example", metadata="not json"),
@@ -98,6 +109,62 @@ async def test_a_runner_is_approved_by_the_host_the_engine_calls() -> None:
     assert [(r.url, r.orchestrator_url) for r in runners] == [
         ("https://hky.eliteencoder.net:8936/apps/runner/app", None)
     ]
+
+
+async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
+    """D33: the advertised price decides. The Qwen 3.8 runner's metadata says tokens, and it bills seconds."""
+
+    def priced(host: str, unit: str | None) -> Runner:
+        info = PriceInfo(price=Decimal("1"), currency="wei", unit=unit)
+        says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
+        return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
+
+    inner = Listed(
+        priced("by-token.example", "tokens"),
+        priced("by-million.example", "1M_Tokens"),
+        priced("by-second.example", "seconds"),
+        priced("by-request.example", "fixed"),
+    )
+    discovery = filtered(inner, frozenset())
+    kept = [r.url.split("/")[2] for r in await discovery.fetch()]
+    assert kept == ["by-second.example", "by-request.example"]
+    inner.runners = inner.runners[:2]
+    fresh = filtered(inner, frozenset())
+    assert await fresh.fetch() == () and fresh.model_from_discovery(APP) is None
+
+
+async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
+    """``runner_contract`` 1, as the standard's tool writes it for a chat runner: no ``max_context`` key."""
+    envelope = {
+        "runner_contract": 1,
+        "model": {"name": "qwen2.5-7b-instruct", "source": "hf:Qwen/Qwen2.5-7B-Instruct-AWQ"},
+        "endpoints": {"chat_completions": {"profile": "openai.chat.v2"}},
+        "limits": {"context_tokens": 16384},
+        "reasoning": {"default": "off"},
+    }
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    await discovery.fetch()
+    model = discovery.model_from_discovery(APP)
+    assert model is not None and (model.model_id, model.max_model_len) == ("qwen2.5-7b-instruct", 16384)
+    no_limit = {**envelope, "limits": {}}
+    silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
+    await silent.fetch()
+    assert silent.model_from_discovery(APP) is None
+
+
+async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:
+    """The engine may pick any runner of the app, so one that answers without reasoning decides for all."""
+
+    def runner_saying(default: str | None, host: str) -> Runner:
+        reasoning = {} if default is None else {"reasoning": {"default": default}}
+        return chat(f"https://{host}", json.dumps({"runner_contract": 1, **reasoning}))
+
+    for declared, thinks in (((None,), True), (("on",), True), (("off",), False), (("on", "off"), False)):
+        runners = [runner_saying(default, f"r{i}.example") for i, default in enumerate(declared)]
+        discovery = filtered(Listed(*runners), frozenset())
+        await discovery.fetch()
+        assert discovery.thinks(APP) is thinks, declared
+    assert filtered(Listed(), frozenset()).thinks(APP) is True  # nothing read yet
 
 
 async def test_the_engines_own_reader_feeds_the_filter() -> None:

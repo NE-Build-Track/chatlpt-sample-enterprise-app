@@ -128,6 +128,23 @@ async def test_failure_mid_stream_surfaces_as_an_uncertain_reply() -> None:
     assert received == ["partial"] and error.value.uncertain and error.value.payment_sent
 
 
+async def test_an_error_frame_inside_the_stream_fails_the_reply() -> None:
+    """vLLM refuses a streamed request with HTTP 200 and an error frame, not with a status."""
+    refusal = {"error": {"message": "thinking_token_budget is set but ...", "type": "BadRequestError"}}
+    engine = streaming_engine(sse(delta(content="partial")), sse(refusal), b"data: [DONE]\n\n")
+    reply = await backend(engine).open_reply(USER, HI, PARAMS, operation_ref="op")
+    received: list[str] = []
+
+    async def drain() -> None:
+        async for chunk in reply:
+            received.append(chunk.text)
+
+    with pytest.raises(ReplyFailed, match="thinking_token_budget is set") as error:
+        await drain()
+    assert received == ["partial"] and not error.value.uncertain
+    assert error.value.job_id == reply.job_id  # so its network cost still shows
+
+
 async def test_open_errors_map_like_the_buffered_adapter() -> None:
     engine = FakeEngine(replies={(APP, CHAT_PATH): Fails(kind="no_offering", message="none")}, streaming=True)
     with pytest.raises(ChatUnavailable):

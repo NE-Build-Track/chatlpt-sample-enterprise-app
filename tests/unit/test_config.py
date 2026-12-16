@@ -20,7 +20,8 @@ def test_from_env_reads_prefixed_variables_and_keeps_defaults() -> None:
     )
     assert settings.http_port == 4000 and settings.temperature == Decimal("0.2")
     assert "admin_emails" not in settings.model_dump()
-    assert settings.chat_app == "blueclaw/chat/qwen3.8-27b"
+    assert settings.chat_app == "chat"
+    assert settings.image_app == "text-to-image"
 
 
 def test_approved_hosts_are_parsed_from_urls() -> None:
@@ -45,7 +46,7 @@ def test_a_leftover_admin_emails_variable_is_named_in_a_warning(caplog: pytest.L
 
 
 def test_the_image_api_names_the_runner_s_profile() -> None:
-    assert Settings().image_api == "fal"  # D25's app, as before
-    assert Settings.from_env({"CHATLPT_IMAGE_API": "openai"}).image_api == "openai"
+    assert Settings().image_api == "openai"  # the default app's (D37)
+    assert Settings.from_env({"CHATLPT_IMAGE_API": "fal"}).image_api == "fal"
     with pytest.raises(ValidationError, match="image_api"):
         Settings.from_env({"CHATLPT_IMAGE_API": "other"})

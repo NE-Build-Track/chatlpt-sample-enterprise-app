@@ -374,7 +374,7 @@ sequenceDiagram
         Svc-->>H: runners of every orchestrator
         H-->>FD: Runner[]
         FD->>FD: keep our apps whose runner URL is on an approved host
-        FD->>FD: parse runner.metadata, keep the smallest max_context per app
+        FD->>FD: parse runner.metadata, keep the smallest context limit per app
         FD-->>DS: Runner[] (errors propagate: the engine keeps its last snapshot)
     end
     Note over Ctx: on every reply

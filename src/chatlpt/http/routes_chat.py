@@ -45,6 +45,7 @@ class ModelOut(BaseModel):
     reason: str | None
     images_available: bool = False
     image_app: str | None = None
+    thinking_available: bool = True
     model: ModelInfo | None
     prices: PriceTable
 
@@ -74,6 +75,7 @@ def chat_router(app: Application, current_user: Callable[[Request], Awaitable[Us
             prices=app.billing_prices(),
             images_available=app.images.available,
             image_app=app.settings.image_app if app.settings.tools_enabled else None,
+            thinking_available=app.context.thinks(app.settings.chat_app),
         )
 
     @router.get("/conversations", response_model=list[Conversation])

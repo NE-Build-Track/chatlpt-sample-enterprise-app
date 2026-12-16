@@ -57,12 +57,28 @@ async def test_discovery_metadata_wins_and_costs_nothing() -> None:
                 app=app, model_id="Qwen3.8-27B", max_model_len=131072, observed_at=FixedClock().now()
             )
 
+        def thinks(self, app: str) -> bool:
+            return True
+
     backend, store, clock = ScriptedBackend(max_model_len=40_960), MemoryStore(), FixedClock()
     context = ContextService(
         backend, store, clock, ttl=timedelta(hours=24), override=None, metadata=Advertised()
     )
+    named = await context.model(APP)
+    assert named is not None and named.model_id == "Qwen3.8-27B"  # known before the first reply
     assert await context.window(uuid4(), APP) == 131072
     assert backend.model_info_calls == 0  # no paid call
     cached = await store.get_model_info(APP)
     assert cached is not None and cached.max_model_len == 131072 and cached.observed_at == clock.now()
     assert await context.window(uuid4(), APP) == 131072  # cache already matches; nothing rewritten
+
+
+async def test_no_model_is_named_while_no_runner_offers_the_app() -> None:
+    backend, store, clock = ScriptedBackend(max_model_len=40_960), MemoryStore(), FixedClock()
+    context = ContextService(backend, store, clock, ttl=timedelta(hours=24), override=None)
+    await context.window(uuid4(), APP)
+    assert (await context.model(APP)) is not None  # cached by the reply
+    backend.available = (False, "no runner offers the app")
+    assert await context.model(APP) is None
+    without_engine = ContextService(None, store, clock, ttl=timedelta(hours=24), override=None)
+    assert await without_engine.model(APP) is None

@@ -10,12 +10,13 @@ const EXAMPLES = [
 // The empty state of a chat: shown on the home page and in a conversation with no messages yet.
 export function Welcome({ onPick, disabled = false }: { onPick: (text: string) => void; disabled?: boolean }) {
   const model = useModel();
+  const name = model.data?.model?.model_id;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
       <div className="text-center">
         <h1 className="text-2xl font-semibold tracking-tight">What can I help with?</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {model.data?.model?.model_id ?? "Qwen3.8-27B"} running on the Livepeer network
+          {name ? `${name} running` : "Running"} on the Livepeer network
           {model.data?.model ? ` · ${new Intl.NumberFormat().format(model.data.model.max_model_len)} token context` : ""}
         </p>
       </div>
