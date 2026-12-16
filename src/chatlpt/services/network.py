@@ -26,6 +26,7 @@ class NetworkCostService:
     def __init__(self, ledger: UsageLedger, backend: ChatBackend | None) -> None:
         self._ledger = ledger
         self._backend = backend
+        self._warned: set[UUID] = set()  # jobs already named as above retail, once each (D41)
 
     async def cost(self, user_id: UUID, job_id: UUID, *, paid: bool) -> WholesaleCost:
         """One job's network cost. ``unknown`` when the engine has no record of it, never $0."""
@@ -54,11 +55,33 @@ class NetworkCostService:
             if message.job_id is not None:
                 paid = message.state in ("complete", "uncertain")
                 cost = await self.cost(user_id, message.job_id, paid=paid)
+                self._warn_above_retail(message.job_id, message.retail, cost)
                 update["wholesale"] = cost.model_copy(update={"orchestrator_url": message.orchestrator_url})
             if message.images:
                 update["images"] = tuple([await self._image_cost(user_id, image) for image in message.images])
             filled.append(message.model_copy(update=update) if update else message)
         return filled
+
+    def _warn_above_retail(self, job_id: UUID, retail: Money | None, cost: WholesaleCost) -> None:
+        """A job the network charged more than the customer was charged for it loses money (D41): keeping
+        retail above wholesale is the operator's job, and this says when a reply broke it. Chat retail is
+        per token, so the comparison can only be made once the engine reports the cost. Once per job, as
+        conversations are read often."""
+        if retail is None or cost.status not in ("delivered", "failed_after_payment", "uncertain"):
+            return
+        charged = cost.amount
+        if charged is None or charged.amount <= retail.amount or job_id in self._warned:
+            return
+        self._warned.add(job_id)
+        _LOG.warning(
+            "a reply cost the network more than the customer was charged for it",
+            extra={
+                "event": "billing.reply_above_retail",
+                "job_id": str(job_id),
+                "network_usd": str(charged.amount),
+                "retail_usd": str(retail.amount),
+            },
+        )
 
     async def _image_cost(self, user_id: UUID, image: GeneratedImage) -> GeneratedImage:
         if image.job_id is None:

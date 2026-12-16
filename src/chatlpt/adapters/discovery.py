@@ -15,6 +15,7 @@ A runner priced per token is dropped (D33), by its advertised price: a chat runn
 """
 
 import logging
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from livepeer_builder import Runner
@@ -34,20 +35,32 @@ def _per_token(runner: Runner) -> bool:
 
 class FilteredDiscovery:
     def __init__(
-        self, inner: DiscoverySource, *, apps: frozenset[str], hosts: frozenset[str], clock: Clock
+        self,
+        inner: DiscoverySource,
+        *,
+        apps: frozenset[str],
+        hosts: frozenset[str],
+        clock: Clock,
+        retail: dict[str, Decimal] | None = None,
     ) -> None:
         self._inner = inner
         self._apps = apps
         self._hosts = hosts
         self._clock = clock
+        # What one unit of an app's work is sold for, per app, to warn about a runner that costs more than
+        # it (D41). Only apps whose price is per request are comparable; an app is left out when there is
+        # nothing to compare against (chat is sold per token, so discovery cannot judge it).
+        self._retail = retail or {}
         self._models: dict[str, ModelInfo] = {}
         self._without_thinking: frozenset[str] = frozenset()
+        self._warned: set[str] = set()
 
     async def fetch(self) -> tuple[Runner, ...]:
         """The inner source's runners for our apps on approved hosts. Its errors propagate: the engine
         keeps its last good snapshot and reports the error in health."""
         ours = [runner for runner in await self._inner.fetch() if runner.app in self._apps]
         kept = [runner for runner in ours if self._host_ok(runner.url) and not _per_token(runner)]
+        self._warn_dear(kept)
         envelopes = [(runner.app, read_envelope(runner.metadata)) for runner in kept]
         advertised: dict[str, list[ModelInfo]] = {}
         for app, envelope in envelopes:
@@ -69,6 +82,28 @@ class FilteredDiscovery:
 
     def thinks(self, app: str) -> bool:
         return app not in self._without_thinking
+
+    def _warn_dear(self, kept: list[Runner]) -> None:
+        """A kept runner whose advertised fixed price is above what its app's work is sold for loses money
+        on every sale (D41): keeping retail above wholesale is the operator's job, and this says when a
+        runner broke it. Once per runner, as discovery polls every few seconds."""
+        for runner in kept:
+            retail = self._retail.get(runner.app)
+            info = runner.price_info
+            if retail is None or info is None or info.unit != "fixed" or info.price_usd is None:
+                continue
+            if info.price_usd > retail and runner.url not in self._warned:
+                self._warned.add(runner.url)
+                _LOG.warning(
+                    "a runner costs more than we charge for its work",
+                    extra={
+                        "event": "discovery.runner_above_retail",
+                        "app": runner.app,
+                        "url": runner.url,
+                        "price_usd": str(info.price_usd),
+                        "retail_usd": str(retail),
+                    },
+                )
 
     def _host_ok(self, url: str) -> bool:
         if not self._hosts:

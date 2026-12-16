@@ -8,7 +8,9 @@ signer then enforces each user's own spend: a user whose allocation is spent fai
 until an admin tops it up.
 
 Allotment is repeat-safe: one operation reference per user, so a second call (after a restart, or a race
-between two tabs) is answered from the engine's operation ledger and moves no money twice.
+between two tabs) is answered from the engine's operation ledger and moves no money twice. The amount is
+part of what the ledger compares: after ``CHATLPT_USER_ALLOTMENT_USD`` changes, it answers the repeat with a
+conflict, and the user keeps the allocation they were given.
 """
 
 import asyncio
@@ -22,6 +24,7 @@ from livepeer_builder import (
     AlreadyAllotted,
     EngineError,
     Money,
+    OperationConflict,
     OperationInProgress,
 )
 from livepeer_builder.api import PaymentsAdminApi
@@ -40,6 +43,13 @@ def actor_for(user_id: UUID, tenant_id: str) -> ActorContext:
 
 def allotment_ref(user_id: UUID) -> str:
     return f"chatlpt-allot-{user_id}"
+
+
+def _allotted_another_amount(refusal: EngineError) -> bool:
+    """Whether the user's one reference holds a finished allotment, of the amount configured then. One that
+    never finished may not have been funded, so it does not count."""
+    held = refusal.operation if isinstance(refusal, OperationConflict) else None
+    return held is not None and held.command == "allot" and held.state == "done"
 
 
 class EngineActors:
@@ -86,6 +96,8 @@ class EngineActors:
         except OperationInProgress as exc:
             raise ChatUnavailable("Your network allowance is being set up. Try again shortly.") from exc
         except EngineError as exc:
+            if _allotted_another_amount(exc):
+                return  # allotted before the amount changed: it pays as it is
             _LOG.warning(
                 "allotment failed",
                 extra={"event": "engine.allot_failed", "user_id": str(user_id), "error": type(exc).__name__},

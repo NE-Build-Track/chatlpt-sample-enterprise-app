@@ -150,6 +150,30 @@ async def test_a_runner_the_engine_never_pays_is_kept() -> None:
     ]
 
 
+async def test_a_runner_that_costs_more_than_we_charge_is_warned_about_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D41: keeping retail above wholesale is the operator's job; this says when a kept runner broke it.
+    The runner is kept either way — the filter no longer drops runners over price."""
+    dear = priced("dear.example", "0.02")
+    cheap = priced("cheap.example", "0.001")
+    discovery = FilteredDiscovery(
+        Listed(dear, cheap), apps=APPS, hosts=frozenset(), clock=FixedClock(), retail={APP: Decimal("0.005")}
+    )
+    for _ in range(2):  # discovery polls every few seconds
+        await discovery.fetch()
+    warnings = [r for r in caplog.records if getattr(r, "event", None) == "discovery.runner_above_retail"]
+    assert len(warnings) == 1
+    assert warnings[0].url == "https://dear.example/apps/runner/app"
+    assert warnings[0].price_usd == "0.02" and warnings[0].retail_usd == "0.005"
+
+
+async def test_nothing_is_warned_without_a_retail_to_compare_against() -> None:
+    discovery = filtered(Listed(priced("dear.example", "0.02")), frozenset())
+    runners = await discovery.fetch()  # no retail given: the runner is kept, and nothing is logged
+    assert [r.url.split("/")[2] for r in runners] == ["dear.example"]
+
+
 async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
     """``runner_contract`` 1, as the standard's tool writes it for a chat runner: no ``max_context`` key."""
     envelope = {
@@ -167,6 +191,20 @@ async def test_the_runner_standards_envelope_names_the_model_and_its_window() ->
     silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
     await silent.fetch()
     assert silent.model_from_discovery(APP) is None
+
+
+async def test_the_standards_earlier_envelope_names_the_model_beside_its_limits() -> None:
+    """``inference_contract`` 1, as the Qwen3.8 runner on open-pool advertised it on 15 December 2026."""
+    envelope = {
+        "inference_contract": 1,
+        "model_name": "qwen3.8-27b",
+        "endpoints": {"chat_completions": {"profile": "openai.chat.v1"}},
+        "limits": {"context_tokens": 262144},
+    }
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    await discovery.fetch()
+    model = discovery.model_from_discovery(APP)
+    assert model is not None and (model.model_id, model.max_model_len) == ("qwen3.8-27b", 262144)
 
 
 async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:
