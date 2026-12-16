@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { signup } from "@/api/auth";
+import { signup, useProviders } from "@/api/auth";
 import { HttpError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ export function SignupPage() {
   const next = localPath(params.get("next"));
   const navigate = useNavigate();
   const client = useQueryClient();
+  const providers = useProviders();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,6 +35,9 @@ export function SignupPage() {
       setBusy(false);
     }
   }
+
+  // the company decides who has an account (D43)
+  if (providers.data?.password === false) return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
 
   return (
     <AuthShell title="Create your account" next={next}>

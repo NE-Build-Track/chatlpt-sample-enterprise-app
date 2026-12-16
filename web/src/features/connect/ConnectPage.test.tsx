@@ -42,6 +42,13 @@ it("disconnects the connected account", async () => {
   expect(calls).toHaveBeenCalledWith("/api/connect", expect.objectContaining({ method: "DELETE" }));
 });
 
+it("keeps the account a person signs in with", async () => {
+  open("/connect?error=taken", () => Response.json({ mcp_url: MCP, account: { email: "ann@corp.example", can_disconnect: false } }));
+  expect(await screen.findByText("ann@corp.example")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("a ChatLPT account of its own");
+});
+
 it("says so when MCP is off", async () => {
   open("/connect", () => Response.json({ mcp_url: null, account: null }));
   expect(await screen.findByText(/not turned on/)).toBeInTheDocument();

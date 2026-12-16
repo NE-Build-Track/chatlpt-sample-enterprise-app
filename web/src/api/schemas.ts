@@ -12,8 +12,14 @@ export const User = z.object({
   disabled: z.boolean(),
   created_at: z.string(),
   email_verified: z.boolean(),
+  company_email: z.string().nullable().default(null), // of the connected company account: shown only (D43)
 });
 export type User = z.infer<typeof User>;
+
+// The address to show for a person. An account made by company sign-in has a placeholder in ``email`` (D43).
+export function shownEmail(user: User): string {
+  return user.email.startsWith("company+") ? (user.company_email ?? "Company account") : user.email;
+}
 
 export const ClaimDetails = z.object({ email: z.string(), provider: z.string() });
 export const SignedIn = z.object({ user: User, next: z.string() });
@@ -134,7 +140,13 @@ export const ModelOut = z.object({
 });
 export type ModelOut = z.infer<typeof ModelOut>;
 
-export const Providers = z.object({ providers: z.array(z.string()), allow_signup: z.boolean() });
+// ``password`` is email and password; ``company`` is the company's own sign-in (D43).
+export const Providers = z.object({
+  providers: z.array(z.string()),
+  allow_signup: z.boolean(),
+  password: z.boolean().default(true),
+  company: z.boolean().default(false),
+});
 export type Providers = z.infer<typeof Providers>;
 
 export const ReplyEvent = z.object({
@@ -216,7 +228,7 @@ export type VoiceStarted = z.infer<typeof VoiceStarted>;
 // ``mcp_url`` is null when this ChatLPT serves no MCP; ``account`` when no company account is connected.
 export const ConnectStatus = z.object({
   mcp_url: z.string().nullable(),
-  account: z.object({ email: z.string().nullable() }).nullable(),
+  account: z.object({ email: z.string().nullable(), can_disconnect: z.boolean().default(true) }).nullable(),
 });
 export type ConnectStatus = z.infer<typeof ConnectStatus>;
 
