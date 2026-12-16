@@ -134,7 +134,7 @@ async def test_availability_follows_the_flag_the_rollout_list_and_todays_time() 
     on = await make_env(users=frozenset({"caller@example.com"}), daily_seconds=300, max_call_s=120)
     available = await on.voice.availability(on.user)
     assert available.available and available.max_duration_s == 120 and available.seconds_left_today == 300
-    assert available.price is not None and available.price.per_minute == Decimal("0.06")
+    assert available.price is not None and available.price.per_minute == Decimal("0.08")
 
 
 async def test_start_keeps_the_call_before_answering_and_a_repeat_is_the_same_call(env: Env) -> None:
@@ -184,11 +184,11 @@ async def test_a_call_relays_both_ways_keeps_transcripts_once_and_bills_its_live
     assert client.of_type("response.audio.delta")  # the runner's audio reaches the browser
     assert call.state == "ended" and call.ending == "hangup" and call.seconds == 30
     assert call.first_audio_ms is not None
-    assert call.retail is not None and call.retail.amount == Decimal("0.030000")
+    assert call.retail is not None and call.retail.amount == Decimal("0.040000")
     assert link.closes >= 1
     [record] = [r for r in env.store.records.values() if r.kind == "voice"]
     assert record.job_id == link.session_id and record.message_id == call.id
-    assert record.retail.amount == Decimal("0.030000")
+    assert record.retail.amount == Decimal("0.040000")
     assert client.of_type("chatlpt.ended")[0]["call"]["ending"] == "hangup"
     assert env.store.conversations[env.conversation.id].title == "What is the capital of France?"
 
@@ -728,7 +728,7 @@ async def test_a_session_that_opens_after_shutdown_gave_up_on_it_is_closed(
     assert client.of_type("chatlpt.live") == [] and client.closed is not None
 
 
-async def test_a_call_whose_ending_cannot_be_written_is_ended_and_billed_at_the_next_start(
+async def test_a_call_whose_ending_cannot_be_written_is_ended_at_the_next_start(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
@@ -824,12 +824,17 @@ async def test_a_restart_closes_and_ends_the_calls_it_left(env: Env) -> None:
         live_at=env.clock.now(),
     )
     await env.store.add_call(left)
-    env.clock.advance(hours=3)  # the process was down: the call is billed its cap at most
+    env.clock.advance(hours=3)  # the process was down: nobody knows how long the call really ran
     assert await env.voice.reconcile() == 1
     ended = env.store.calls[left.id]
-    assert ended.ending == "abandoned" and ended.seconds == 120
+    assert ended.ending == "abandoned" and ended.seconds == 0
+    assert await env.store.voice_seconds(env.user.id, left.created_at) == 0  # nor is it off their daily time
     assert env.backend.closed == [(env.user.id, session_id)]
-    assert len([r for r in env.store.records.values() if r.kind == "voice"]) == 1
+    [record] = [r for r in env.store.records.values() if r.kind == "voice"]
+    assert (
+        record.retail.amount == 0 and ended.retail == record.retail
+    )  # our crash is not the customer's to pay
+    assert record.job_id == session_id  # and what the network charged can still be found
 
 
 async def test_a_close_that_fails_still_ends_the_call_and_frees_the_user(env: Env) -> None:
