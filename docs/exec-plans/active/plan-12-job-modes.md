@@ -22,7 +22,7 @@ the owner made ChatLPT the reference app instead, so this plan follows its inten
 4. The routes and the pages. Done.
 5. The owner's review of D44. Done: accepted 2026-12-16.
 6. One paid background picture on the dev stack, with a restart while it is drawn (needs the owner's OK: $0.02 to
-   $0.04 to the network, and $0.005 retail).
+   $0.04 to the network, and $0.005 retail). Done 2026-12-16.
 
 ## Acceptance
 
@@ -59,6 +59,11 @@ paid or charged. So a paid picture, and a restart while one is drawn, are not sh
 its ticket limits for this payer first. Two things are fixed: the page told the user to change the request, and now says
 that it could not be paid for and needs an admin, without asking again; and Docker killed ChatLPT 10 seconds into a stop, where
 the engine gives a picture 30 (`stop_grace_period`).
+
+2026-12-16, later — **Step 6 done: a paid picture, with a restart while it was drawn.** `ai1` quoted this payer again. At `0c0c273`
+the first ask was refused with T13's 400 and the second drew a 512×512 picture in 33 seconds. ChatLPT was told to stop 3 seconds
+into it, waited 29.5 for it, and after the start stored it and charged alice once, $0.005. Each ask cost the network $0.02. The
+engine would have waited half a second more, so it now gets 60 seconds (`LPB_ASYNC_DRAIN_TIMEOUT_S`), and compose 120.
 
 ## Decision log
 

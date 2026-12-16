@@ -72,6 +72,12 @@ The tenant's existing user connected the Keycloak test account, so nothing new w
 Still not run: ChatGPT (step 7), a picture through `chatlpt_ask`, the compose overlay as a whole, and a real Google or
 GitHub sign-in.
 
+2026-12-16 — **Paid questions on the compose overlay, with company sign-in on.** At `0c0c273`, alice asked two questions with
+the MCP SDK's client and one from Claude Code 2.1.350, with a token of the same Keycloak client passed as a header. The second
+knew what the first had said. Her charge on the website rose by what the first two answers named, $0.0006395; each of the three cost the
+network $0.000139, which no answer, page or tool showed her. Bob, asking in her conversation, was told that it was not found, and was
+charged nothing. Still not run: ChatGPT (step 7), and a picture through `chatlpt_ask`.
+
 ## Decision log
 
 - **The link is (issuer, subject), proved by a round trip, never an email.** Matching emails would hand an
