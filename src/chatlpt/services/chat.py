@@ -374,11 +374,16 @@ class ChatService:
 
     async def _cut_off(self, message_id: UUID | None) -> None:
         """End a reply whose failure the pipeline did not record: nobody will write it any more."""
-        message = None if message_id is None else await self._store.get_message(message_id)
-        if message is not None and message.state == "streaming":
-            await self._store.update_message(
-                message.model_copy(update={"state": "uncertain", "error": "the reply failed unexpectedly"})
-            )
+        try:
+            message = None if message_id is None else await self._store.get_message(message_id)
+            if message is not None and message.state == "streaming":
+                await self._store.update_message(
+                    message.model_copy(
+                        update={"state": "uncertain", "error": "the reply failed unexpectedly"}
+                    )
+                )
+        except Exception:  # the person is still told; the next start ends the row (``reconcile``)
+            _LOG.exception("cut-off reply not recorded", extra={"event": "chat.cut_off_failed"})
 
     async def reconcile(self) -> int:
         """At startup: a reply a previous process was writing when it stopped has no writer. What it cost the
