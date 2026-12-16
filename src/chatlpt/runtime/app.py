@@ -182,7 +182,8 @@ class Application:
             hasher,
             clock,
             allow_signup=settings.allow_signup,
-            company_only=None if settings.local_sign_in else self.links,
+            company=self.links if settings.company_sign_in else None,
+            company_only=not settings.local_sign_in,
         )
         self.attempts = AttemptLimiter(clock)
         self.conversations = ConversationService(store, clock, default_thinking=settings.default_thinking)

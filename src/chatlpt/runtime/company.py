@@ -63,5 +63,6 @@ def issuer_client(settings: Settings, engine_settings: EngineSettings | None) ->
         secret.get_secret_value(),
         tenant=None if claim is None else TenantClaim(claim, tenant_id),
         algorithms=engine_settings.jwt_algorithms,
+        leeway_s=engine_settings.jwt_leeway_s,
         allow_http=engine_settings.jwt_allow_http,
     )

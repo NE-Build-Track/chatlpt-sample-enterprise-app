@@ -478,10 +478,11 @@ async def test_half_configured_mcp_does_not_start(
 
 
 async def test_a_claim_may_name_each_tokens_tenant(tmp_path: Path) -> None:
-    by_claim = mcp_engine_settings(tmp_path, jwt_tenant_id=None, jwt_tenant_claim="org")
+    by_claim = mcp_engine_settings(tmp_path, jwt_tenant_id=None, jwt_tenant_claim="org", jwt_leeway_s=5)
     app = await Application.from_settings(mcp_settings(tmp_path), by_claim)
     try:
         assert app.issuer._tenant == TenantClaim("org", "grant-1")  # type: ignore[union-attr]
+        assert app.issuer._leeway_s == 5  # type: ignore[union-attr]  # ID tokens as the engine's own
     finally:
         await app.stop()
 

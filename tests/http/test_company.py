@@ -138,6 +138,20 @@ async def test_what_was_begun_before_the_switch_does_not_finish_after_it(idp: St
     assert len(await after.store.list_users()) == 1
 
 
+async def test_a_company_accounts_session_ends_when_company_sign_in_is_turned_off(idp: StubIssuer) -> None:
+    before = make_app(idp, "company")
+    async with browser(before) as web:
+        await sign_in(web, idp, ANN)
+        kept = web.cookies[SESSION_COOKIE]
+    for mode in ("local", "both"):
+        after = make_app(idp, mode, before.store)  # type: ignore[arg-type]
+        if mode == "local":
+            assert after.company is None
+        async with browser(after) as web:
+            web.cookies.set(SESSION_COOKIE, kept)
+            assert (await web.get("/api/auth/me")).status_code == (401 if mode == "local" else 200)
+
+
 async def test_both_offers_both_and_keeps_them_apart(idp: StubIssuer) -> None:
     app = make_app(idp, "both")
     async with browser(app) as web, browser(app) as company:

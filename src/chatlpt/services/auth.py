@@ -30,9 +30,14 @@ class AuthService:
         clock: Clock,
         *,
         allow_signup: bool,
-        company_only: LinkService | None = None,
+        company: LinkService | None = None,
+        company_only: bool = False,
     ) -> None:
-        """``company_only``: the company's links, when nobody else may sign in (D43)."""
+        """``company``: the company's links, when company sign-in is on (D43). ``company_only``: nobody signs
+        in any other way."""
+        if company_only and company is None:
+            raise ValueError("company sign-in alone needs the company's links")
+        self._company = company
         self._company_only = company_only
         self._users = users
         self._hasher = hasher
@@ -140,13 +145,20 @@ class AuthService:
         user = await self._users.user_by_id(user_id)
         if user is None or user.disabled:
             raise NotAuthenticated("session is no longer valid")
-        if self._company_only is not None and await self._company_only.current(user) is None:
-            # signed in before the company's accounts were the only ones, or with another issuer's
+        # A session, and an MCP token, last while their user still has a way in (D43). An account company
+        # sign-in made has none once that sign-in is off, or moved to another issuer; where the company's
+        # accounts are the only way in, a user from before the switch has none until connected.
+        if user.company and not await self._has_company_account(user):
+            raise NotAuthenticated("this account signs in with a company account, not offered here now")
+        if self._company_only and not await self._has_company_account(user):
             raise NotAuthenticated("sign in with your company account")
         return user
 
+    async def _has_company_account(self, user: User) -> bool:
+        return self._company is not None and await self._company.current(user) is not None
+
     def _offered(self) -> None:
-        if self._company_only is not None:
+        if self._company_only:
             raise NotFound("this ChatLPT signs people in with their company account only")
 
     async def _claimable(self, identity: OAuthIdentity, account_id: UUID) -> User:

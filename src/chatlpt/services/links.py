@@ -30,9 +30,10 @@ class LinkService:
     async def link(self, user: User, identity: IssuerIdentity) -> None:
         before = await self._links.user_by_issuer(identity.issuer, identity.subject)
         moved = before is not None and before.id != user.id
-        if moved and before is not None and before.company:
+        if moved and before is not None and not self.may_unlink(before):
             raise Conflict("that company account has its own ChatLPT account")
-        if user.company and (moved or before is None):
+        if not self.may_unlink(user) and (before is None or moved):
+            # proving the account it has again is fine; swapping it would hand this history to another
             raise Conflict("this ChatLPT account signs in with its own company account")
         await self._links.link_issuer(user.id, identity)
         _LOG.info(
@@ -45,6 +46,8 @@ class LinkService:
         )
 
     def may_unlink(self, user: User) -> bool:
+        """False when the link is the user's only way in: a company account's, or anybody's where only the
+        company's accounts sign in."""
         return not (user.company or self._only_way_in)
 
     async def unlink(self, user: User) -> None:

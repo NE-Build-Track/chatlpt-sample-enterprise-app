@@ -16,9 +16,11 @@ export const User = z.object({
 });
 export type User = z.infer<typeof User>;
 
-// The address to show for a person. An account made by company sign-in has a placeholder in ``email`` (D43).
+// The address to show for a person. An account made by company sign-in has a placeholder in ``email`` (D43):
+// company+<id>@invalid, which signup refuses. ``company+ann@corp.example`` is somebody's own address.
 export function shownEmail(user: User): string {
-  return user.email.startsWith("company+") ? (user.company_email ?? "Company account") : user.email;
+  const company = user.email.startsWith("company+") && user.email.endsWith("@invalid");
+  return company ? (user.company_email ?? "Company account") : user.email;
 }
 
 export const ClaimDetails = z.object({ email: z.string(), provider: z.string() });

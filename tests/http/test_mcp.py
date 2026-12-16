@@ -24,7 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
 
 from chatlpt.adapters.engine_auth import LinkedUserAuthenticator
-from chatlpt.adapters.oauth import IssuerAccounts
+from chatlpt.adapters.oauth import IssuerAccounts, TenantClaim
 from chatlpt.config import Settings
 from chatlpt.contracts import (
     IssuerIdentity,
@@ -459,6 +459,30 @@ async def test_an_account_that_signs_in_here_itself_is_not_connected_to_another(
         back = await connect(served, web, {"sub": "ann-7"})
         assert back.headers["location"] == "/connect?error=taken"
     assert await served.store.user_by_issuer(served.idp.url, "ann-7") == ann
+
+
+async def test_an_account_made_by_company_sign_in_is_closed_while_that_sign_in_is_off(served: Served) -> None:
+    """This ChatLPT signs people in with its own accounts (the default): one company sign-in made before it
+    was turned off has no way in, over MCP either, until it is turned on again (D43)."""
+    mine = IssuerIdentity(issuer=served.idp.url, subject="ann-7", email="ann@corp.example")
+    await CompanySignIn(served.store, FixedClock()).sign_in(mine)
+    assert served.app.company is None
+    async with served.mcp(served.token("ann-7")) as mcp:
+        assert "not offered here now" in refusal(await mcp.call_tool("chatlpt_conversations", {}))
+
+
+async def test_another_tenants_account_is_not_connected(served: Served) -> None:
+    served.app.issuer = IssuerAccounts(
+        served.idp.url, "chatlpt", "its-secret", tenant=TenantClaim("org", "corp"), allow_http=True
+    )
+    async with served.web() as web:
+        await signup(web, "ann@example.com")
+        back = await connect(served, web, {"sub": "dave-1", "org": "rival"})
+        assert back.headers["location"] == "/connect?error=failed"
+        assert (await web.get("/api/connect")).json()["account"] is None
+        await connect(served, web, {"sub": "ann-7", "org": "corp"})
+        assert (await web.get("/api/connect")).json()["account"] is not None
+    assert await served.store.user_by_issuer(served.idp.url, "dave-1") is None
 
 
 async def test_only_the_person_who_began_can_finish(served: Served) -> None:

@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 
 from chatlpt.contracts import IssuerIdentity, Login, NewUser, OAuthIdentity, User
-from chatlpt.errors import AccountDisabled, Conflict, NotAuthenticated, NotFound
+from chatlpt.errors import AccountDisabled, Conflict, InvalidRequest, NotAuthenticated, NotFound
 from chatlpt.services.auth import AuthService
 from chatlpt.services.company import CompanySignIn
 from chatlpt.services.links import LinkService
@@ -19,13 +19,13 @@ ANN = IssuerIdentity(issuer=ISSUER, subject="ann-7", email="ann@corp.example", d
 class World:
     """One ChatLPT, with its company sign-in. ``only``: the company's accounts and no others."""
 
-    def __init__(self, *, only: bool = False) -> None:
-        self.store = MemoryStore()
+    def __init__(self, *, only: bool = False, store: MemoryStore | None = None) -> None:
+        self.store = store or MemoryStore()
         clock = FixedClock()
         self.links = LinkService(self.store, ISSUER, only_way_in=only)
         self.company = CompanySignIn(self.store, clock)
         self.auth = AuthService(
-            self.store, PlainHasher(), clock, allow_signup=True, company_only=self.links if only else None
+            self.store, PlainHasher(), clock, allow_signup=True, company=self.links, company_only=only
         )
 
     async def local(self, email: str) -> User:
@@ -143,10 +143,47 @@ async def test_the_only_way_in_cannot_be_disconnected() -> None:
     assert not World(only=True).links.may_unlink(here)  # unless only the company's accounts sign in
 
 
+async def test_where_only_the_company_signs_in_nobodys_link_is_moved_or_swapped() -> None:
+    """There a link is every account's only way in, a password account's from before the switch too. Moving
+    it would shut that account out, and swapping one's own would hand one's history to another account."""
+    world = World(only=True)
+    before_the_switch = await World(store=world.store).local("lee@example.com")
+    lee = IssuerIdentity(issuer=ISSUER, subject="lee-3")
+    await World(store=world.store).links.link(before_the_switch, lee)
+    ann = await world.company.sign_in(ANN)
+    with pytest.raises(Conflict, match="has its own"):
+        await world.links.link(ann, lee)
+    assert (await world.company.sign_in(lee)).id == before_the_switch.id
+    member = await world.auth.current(before_the_switch.id)
+    with pytest.raises(Conflict, match="has its own"):
+        await world.links.link(member, ANN)
+    with pytest.raises(Conflict, match="signs in with"):
+        await world.links.link(member, IssuerIdentity(issuer=ISSUER, subject="unused"))
+    await world.links.link(member, lee.model_copy(update={"email": "lee@corp.example"}))  # proved again
+    assert (await world.company.sign_in(lee)).id == member.id
+
+
+async def test_an_address_that_looks_like_a_company_accounts_is_not_one() -> None:
+    """Only company sign-in makes ``company+<id>@invalid``; signup refuses ``.invalid``. A password account
+    named ``company+…`` at a real domain keeps every rule of a password account."""
+    with pytest.raises(ValueError, match="not a valid email address"):
+        NewUser(email="company+1@invalid", password="correct horse")
+    world = World()
+    lookalike = await world.local("company+ann@corp.example")
+    assert not lookalike.company
+    with pytest.raises(InvalidRequest, match="not verified"):
+        await world.auth.set_admin("company+ann@corp.example", True)
+    assert world.links.may_unlink(lookalike)
+    await world.links.link(lookalike, ANN)
+    await world.links.unlink(lookalike)
+
+
 # -- the company's accounts and no others ------------------------------------------------------------
 
 
 async def test_the_default_enrollment_is_off_when_only_the_company_signs_in() -> None:
+    with pytest.raises(ValueError, match="company's links"):
+        AuthService(MemoryStore(), PlainHasher(), FixedClock(), allow_signup=True, company_only=True)
     world = World(only=True)
     google = OAuthIdentity(provider="google", subject="g-1", email="ann@example.com")
     nobody = UUID(int=0)
@@ -166,16 +203,26 @@ async def test_a_session_from_before_ends_unless_its_user_is_connected() -> None
     before = World()
     stranger, member = await before.local("stranger@example.com"), await before.local("ann@home.example")
     await before.links.link(member, ANN)
-    auth = AuthService(
-        before.store,
-        PlainHasher(),
-        FixedClock(),
-        allow_signup=True,
-        company_only=LinkService(before.store, ISSUER, only_way_in=True),
-    )
+    auth = World(only=True, store=before.store).auth
     with pytest.raises(NotAuthenticated):
         await auth.current(stranger.id)
     assert (await auth.current(member.id)).id == member.id
+
+
+async def test_a_company_accounts_session_ends_when_its_way_in_is_gone() -> None:
+    """Company sign-in turned off, or moved to another issuer: such an account has no other way in, so a
+    session it already holds is not good either (as a local account's is not, the other way round)."""
+    before = World()
+    ann = await before.company.sign_in(ANN)
+    here = await before.local("here@example.com")
+    assert (await before.auth.current(ann.id)).id == ann.id
+    local_only = AuthService(before.store, PlainHasher(), FixedClock(), allow_signup=True)
+    moved = LinkService(before.store, "https://login.other.example/realms/corp")
+    elsewhere = AuthService(before.store, PlainHasher(), FixedClock(), allow_signup=True, company=moved)
+    for auth in (local_only, elsewhere):
+        with pytest.raises(NotAuthenticated, match="not offered here now"):
+            await auth.current(ann.id)
+        assert (await auth.current(here.id)).id == here.id  # a password is still a way in
 
 
 async def test_make_admin_takes_a_company_account_by_its_user_id() -> None:

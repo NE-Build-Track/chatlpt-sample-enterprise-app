@@ -30,7 +30,6 @@ GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 GITHUB_AUTH = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"  # noqa: S105
 GITHUB_API = "https://api.github.com"
-CLOCK_LEEWAY_S = 30  # between the issuer's clock and ours, as the engine allows (LPB_JWT_LEEWAY_S)
 
 
 class _CodeFlow:
@@ -163,7 +162,14 @@ class _IssuerFlow(_CodeFlow):
         return str(url)
 
     async def claims(
-        self, redirect_uri: str, code: str, code_verifier: str, *, issuer: str, algorithms: tuple[str, ...]
+        self,
+        redirect_uri: str,
+        code: str,
+        code_verifier: str,
+        *,
+        issuer: str,
+        algorithms: tuple[str, ...],
+        leeway_s: float,
     ) -> dict[str, Any]:
         """The ID token's claims, once everything OpenID Connect asks of a client has held (Core 3.1.3.7)."""
         token = await self._token(redirect_uri, code, code_verifier)
@@ -172,7 +178,7 @@ class _IssuerFlow(_CodeFlow):
         keys.raise_for_status()
         signed = jwt.decode(token["id_token"], KeySet.import_key_set(keys.json()), algorithms=algorithms)
         jwt.JWTClaimsRegistry(
-            leeway=CLOCK_LEEWAY_S,
+            leeway=int(leeway_s),
             iss={"essential": True, "value": issuer},
             aud={"essential": True, "value": self._client_id},
             azp={"value": self._client_id},  # when there, whom the token was made for
@@ -214,7 +220,8 @@ class IssuerAccounts:
         client_secret: str,
         *,
         tenant: TenantClaim | None = None,  # None: everybody the issuer lets in is of this ChatLPT's tenant
-        algorithms: tuple[str, ...] = ("RS256", "ES256"),
+        algorithms: tuple[str, ...] = ("RS256", "ES256"),  # LPB_JWT_ALGORITHMS
+        leeway_s: float = 30,  # between the issuer's clock and ours; LPB_JWT_LEEWAY_S
         allow_http: bool = False,  # a local Keycloak; LPB_JWT_ALLOW_HTTP
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
@@ -222,6 +229,7 @@ class IssuerAccounts:
         self._client = (client_id, client_secret)
         self._tenant = tenant
         self._algorithms = algorithms
+        self._leeway_s = leeway_s
         self._allow_http = allow_http
         self._transport = transport
         self._flow: _IssuerFlow | None = None
@@ -237,7 +245,12 @@ class IssuerAccounts:
         try:
             flow = await self._discovered()
             claims = await flow.claims(
-                redirect_uri, code, code_verifier, issuer=self.issuer, algorithms=self._algorithms
+                redirect_uri,
+                code,
+                code_verifier,
+                issuer=self.issuer,
+                algorithms=self._algorithms,
+                leeway_s=self._leeway_s,
             )
             if self._tenant is not None and claims.get(self._tenant.name) != self._tenant.value:
                 raise WrongTenant(f"the account's {self._tenant.name} is not this ChatLPT's")

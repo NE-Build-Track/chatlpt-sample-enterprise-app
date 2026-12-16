@@ -1,5 +1,6 @@
 """Google and GitHub providers: the authorization URL, and the identity each one derives after the exchange."""
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -235,6 +236,13 @@ async def test_an_id_token_that_is_not_for_this_sign_in_is_refused(
 ) -> None:
     with pytest.raises(NotAuthenticated, match=why):
         await proved(idp, {"sub": "ann-7", **claims})
+
+
+async def test_the_clocks_may_differ_by_the_engines_leeway(idp: StubIssuer) -> None:
+    late = {"sub": "ann-7", "exp": int(time.time()) - 45}
+    with pytest.raises(NotAuthenticated, match="ExpiredToken"):
+        await proved(idp, late)  # 30 s, the engine's default
+    assert (await proved(idp, late, leeway_s=60)).subject == "ann-7"
 
 
 @pytest.mark.parametrize("header", [{"alg": "HS256"}, {"kid": "unknown"}])

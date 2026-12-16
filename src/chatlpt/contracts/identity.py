@@ -34,8 +34,9 @@ class User(Contract):
     @property
     def company(self) -> bool:
         """Made by company sign-in (D43), which is its only way in. Its ``email`` is a placeholder, so no
-        password, Google, GitHub or claim, which all go by email, can reach it."""
-        return self.email.startswith(COMPANY_PREFIX)
+        password, Google, GitHub or claim, which all go by email, can reach it. The whole placeholder decides:
+        signup refuses ``.invalid``, while ``company+ann@corp.example`` is a password account's address."""
+        return self.email.startswith(COMPANY_PREFIX) and self.email.endswith("@invalid")
 
     @property
     def unclaimed(self) -> bool:
