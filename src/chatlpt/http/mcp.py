@@ -26,7 +26,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from chatlpt.contracts import NOT_CONNECTED, GeneratedImage, Message, NewMessage, ReplyEvent, User
+from chatlpt.contracts import (
+    NOT_CONNECTED,
+    GeneratedImage,
+    Message,
+    NewMessage,
+    ReplyEvent,
+    UsageTotals,
+    User,
+)
 from chatlpt.errors import AppError
 from chatlpt.http.routes_chat import month_bounds
 from chatlpt.runtime import CONNECT_PATH, Application, McpHost, public_url
@@ -179,8 +187,16 @@ def _register(server: MCPServer[Any], app: Application) -> None:
         for it. Free."""
         user = await _user(ctx, app)
         start, end = month_bounds(app.clock.now().astimezone(UTC))
-        read = app.network.user_totals if user.is_admin else app.network.retail_totals
-        totals = await read(user.id, start, end)
+        network: NetworkSpend | None = None
+        if user.is_admin:
+            totals: UsageTotals = (both := await app.network.user_totals(user.id, start, end))
+            network = NetworkSpend(
+                delivered_usd=str(both.wholesale.amount),
+                failed_usd=str(both.wholesale_failed.amount),
+                pending=both.wholesale_pending,
+            )
+        else:
+            totals = await app.network.retail_totals(user.id, start, end)
         _log(user, "chatlpt_usage", admin=user.is_admin)
         return Usage(
             since=start.isoformat(),
@@ -190,13 +206,7 @@ def _register(server: MCPServer[Any], app: Application) -> None:
             prompt_tokens=totals.prompt_tokens,
             completion_tokens=totals.completion_tokens,
             cost_usd=str(totals.retail.amount),
-            network=NetworkSpend(
-                delivered_usd=str(totals.wholesale.amount),
-                failed_usd=str(totals.wholesale_failed.amount),
-                pending=totals.wholesale_pending,
-            )
-            if user.is_admin
-            else None,
+            network=network,
         )
 
 

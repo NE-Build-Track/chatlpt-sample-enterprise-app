@@ -155,9 +155,11 @@ class ConversationStore(Protocol):
 
 
 class UsageLedger(Protocol):
-    """The retail book. Its totals carry zero network cost; the engine owns that book (D29)."""
+    """The retail book. The network's is the engine's (D29)."""
 
     async def record(self, record: UsageRecord) -> None: ...
+
+    async def records_between(self, start: datetime, end: datetime) -> list[UsageRecord]: ...
 
     async def totals(self, user_id: UUID | None, start: datetime, end: datetime) -> UsageTotals: ...
 

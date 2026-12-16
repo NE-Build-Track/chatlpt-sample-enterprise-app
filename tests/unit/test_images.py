@@ -116,7 +116,6 @@ async def test_the_model_draws_and_captions(
     assert image.retail is not None and image.retail.amount == Decimal(
         "0.0075"
     )  # one picture, one price (D41)
-    assert image.wholesale is not None and image.wholesale.status == "pending"  # shown, not stored (D29)
     assert (
         image_files.fetched == [f"https://images.test/{image_backend.calls[0][3] and image.job_id}.jpg"]
         or image_files.fetched

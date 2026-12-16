@@ -1,12 +1,15 @@
 """Routes: health, accounts, CSRF, conversations, the SSE reply, usage and admin."""
 
 import json
+from decimal import Decimal
+from uuid import UUID
 
 import httpx
+import pytest
 
-from chatlpt.contracts import ReplyChunk, ToolCall
+from chatlpt.contracts import Money, ReplyChunk, ToolCall, WholesaleCost
 from chatlpt.runtime import Application
-from chatlpt.testing import ScriptedBackend
+from chatlpt.testing import MemoryStore, ScriptedBackend
 from tests.http.conftest import drawing, signup
 
 
@@ -54,7 +57,6 @@ async def test_conversation_lifecycle_and_sse_reply(
     assert [e["type"] for e in events] == ["start", "content", "done"]
     # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
     assert events[-1]["message"]["retail"]["amount"] == "0.000024"
-    assert events[-1]["message"]["wholesale"]["status"] == "pending"
     detail = await client.get(f"/api/conversations/{conversation_id}")
     assert detail.status_code == 200
     assert [m["role"] for m in detail.json()["messages"]] == ["user", "assistant"]
@@ -62,10 +64,40 @@ async def test_conversation_lifecycle_and_sse_reply(
     renamed = await client.patch(f"/api/conversations/{conversation_id}", json={"title": "Greeting"})
     assert renamed.json()["title"] == "Greeting"
     usage = await client.get("/api/usage/me")
-    assert usage.json()["replies"] == 1 and usage.json()["wholesale_pending"] == 1
+    assert usage.json()["replies"] == 1
     assert (await client.delete(f"/api/conversations/{conversation_id}")).status_code == 204
     assert (await client.get(f"/api/conversations/{conversation_id}")).status_code == 404
     assert len(backend.calls) == 1
+
+
+@pytest.mark.parametrize("admin", [False, True])
+async def test_what_the_network_charges_is_on_the_admin_page_and_nowhere_else(
+    client: httpx.AsyncClient, backend: ScriptedBackend, store: MemoryStore, admin: bool
+) -> None:
+    """D42: a user sees only what they pay. Read from the bodies whole, so a field added later is caught."""
+    me = await signup(client, "alice@example.com")
+    await store.set_admin(UUID(me["id"]), admin)
+    conversation_id = (await client.post("/api/conversations")).json()["id"]
+    reply = await client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "Hello"})
+    charged = Money(amount=Decimal("0.0777"), currency="USD")
+    backend.costs[backend.job_ids[0]] = WholesaleCost(status="delivered", amount=charged)
+    bodies = [reply.text]
+    for path in (
+        f"/api/conversations/{conversation_id}",
+        "/api/conversations",
+        "/api/usage/me",
+        "/api/model",
+    ):
+        answer = await client.get(path)
+        assert answer.status_code == 200
+        bodies.append(answer.text)
+    for body in bodies:
+        assert "0.0777" not in body and "wholesale" not in body and "network_" not in body
+    everyone = await client.get("/api/admin/users")
+    if admin:
+        assert everyone.json()[0]["totals"]["wholesale"]["amount"] == "0.0777"
+    else:
+        assert everyone.status_code == 403 and "0.0777" not in everyone.text
 
 
 async def test_users_cannot_see_each_others_conversations(client: httpx.AsyncClient) -> None:

@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from chatlpt.contracts import UsageTotals, User
+from chatlpt.contracts import BothBooks, User
 from chatlpt.http.routes_chat import month_bounds
 from chatlpt.http.sessions import csrf_guard
 from chatlpt.runtime import Application
@@ -16,7 +16,7 @@ from chatlpt.runtime import Application
 
 class UserRow(BaseModel):
     user: User
-    totals: UsageTotals | None
+    totals: BothBooks | None
 
 
 class DisabledBody(BaseModel):

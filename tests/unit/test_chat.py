@@ -1,6 +1,7 @@
 """A reply end to end against the scripted backend: events, both books, failures, the detached run."""
 
 import asyncio
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -33,12 +34,9 @@ async def test_reply_writes_both_books_and_titles_the_conversation(
     assert final.usage == TokenUsage(prompt_tokens=12, completion_tokens=6)
     # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
     assert final.retail == Money(amount=Decimal("0.000024"))
-    assert final.wholesale == WholesaleCost(status="pending", orchestrator_url="https://orch.test:8935")
     assert final.job_id == backend.job_ids[0] and final.orchestrator_url == "https://orch.test:8935"
     stored = await store.get_message(final.id)
-    assert stored is not None and stored.wholesale is None  # never stored; read from the engine (D29)
-    (shown,) = await application.network.with_costs(user.id, [stored])
-    assert shown.wholesale == WholesaleCost(status="pending", orchestrator_url="https://orch.test:8935")
+    assert stored == final
     assert (await store.get_conversation(conversation.id)).title == "Hello there, model"  # type: ignore[union-attr]
     assert len(store.records) == 1 and backend.reported == [(final.job_id, final.usage)]
     turns = backend.calls[0][1]
@@ -57,11 +55,7 @@ async def test_network_cost_is_read_from_the_engine_every_time(
     assert job_id is not None
 
     async def shown() -> WholesaleCost:
-        (message,) = await application.network.with_costs(
-            user.id, [m for m in await store.list_messages(conversation.id) if m.role == "assistant"]
-        )
-        assert message.wholesale is not None
-        return message.wholesale
+        return await application.network.cost(user.id, job_id, paid=True)
 
     assert (await shown()).status == "pending"  # the engine has not seen the usage yet
     backend.costs[job_id] = WholesaleCost(status="delivered", amount=Money(amount=Decimal("0.000111")))
@@ -90,21 +84,55 @@ async def test_a_reply_the_network_charged_more_than_the_customer_was_charged_is
     message = events[-1].message
     assert message is not None and message.job_id is not None and message.retail is not None
 
+    start, end = application.clock.now(), application.clock.now() + timedelta(hours=1)
+
+    async def warned() -> list[str]:
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            await application.network.warn_above_retail(start, end)
+        return [r.job_id for r in caplog.records if getattr(r, "event", None) == "billing.reply_above_retail"]  # type: ignore[attr-defined]
+
+    assert await warned() == []  # its cost is not known yet
     backend.costs[message.job_id] = WholesaleCost(
         status="delivered", amount=Money(amount=message.retail.amount * 2)
     )
+    assert await warned() == [str(message.job_id)]
+    assert await warned() == []  # once per reply
 
-    async def shown() -> WholesaleCost:
-        (cost,) = await application.network.with_costs(user.id, [message])
-        assert cost.wholesale is not None
-        return cost.wholesale
 
+async def test_the_app_holds_replies_against_their_cost_by_itself(
+    application: Application, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With nobody looking at a page; and a check that fails does not end the app's."""
+    looked = asyncio.Event()
+
+    async def fails(since: datetime, until: datetime) -> None:
+        assert until - since == timedelta(hours=1)
+        looked.set()
+        raise RuntimeError("the database is locked")
+
+    monkeypatch.setattr(application.network, "warn_above_retail", fails)
+    with caplog.at_level("ERROR"):
+        await application.start()
+        await asyncio.wait_for(looked.wait(), 2)
+        await asyncio.sleep(0)
+        await application.stop()
+    assert "billing.cost_check_crashed" in [getattr(r, "event", None) for r in caplog.records]
+
+
+async def test_a_reply_that_cost_no_more_than_its_price_is_not_warned_about(
+    application: Application, backend: ScriptedBackend, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = await application.auth.signup(NewUser(email="fair@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+    message = events[-1].message
+    assert message is not None and message.job_id is not None and message.retail is not None
+    backend.costs[message.job_id] = WholesaleCost(status="delivered", amount=message.retail)
+    now = application.clock.now()
     with caplog.at_level("WARNING"):
-        await shown()
-        await shown()  # read again: the warning is once per job
-    warnings = [r for r in caplog.records if getattr(r, "event", None) == "billing.reply_above_retail"]
-    assert len(warnings) == 1
-    assert warnings[0].job_id == str(message.job_id)
+        await application.network.warn_above_retail(now, now + timedelta(hours=1))
+    assert [r for r in caplog.records if getattr(r, "event", None) == "billing.reply_above_retail"] == []
 
 
 async def test_a_failed_paid_reply_keeps_its_job_and_its_network_cost_counts(
@@ -118,32 +146,13 @@ async def test_a_failed_paid_reply_keeps_its_job_and_its_network_cost_counts(
     events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
     assert events[-1].type == "error" and "runner 502" in (events[-1].error or "")
     reply = next(m for m in await store.list_messages(conversation.id) if m.role == "assistant")
-    assert reply.state == "uncertain" and reply.job_id == job_id and reply.wholesale is None
+    assert reply.state == "uncertain" and reply.job_id == job_id
     assert len(store.records) == 0  # no retail: nothing usable was delivered
     backend.costs[job_id] = WholesaleCost(status="uncertain", amount=Money(amount=Decimal("0.0001")))
-    (shown,) = await application.network.with_costs(user.id, [reply])
-    assert shown.wholesale is not None and shown.wholesale.status == "uncertain"
+    assert (await application.network.cost(user.id, job_id, paid=True)).status == "uncertain"
     month = (application.clock.now().replace(day=1), application.clock.now().replace(day=28))
     totals = await application.network.user_totals(user.id, *month)
     assert totals.wholesale_failed.amount == Decimal("0.0001") and totals.wholesale.amount == 0
-
-
-async def test_a_conversation_counts_a_failed_over_charge_as_failed_not_delivered(
-    application: Application, store: MemoryStore, backend: ScriptedBackend
-) -> None:
-    """The conversation total adds each reply's failed-over part to the failed spend, as the account
-    totals do from the engine's summary, so the two never disagree."""
-    user = await application.auth.signup(NewUser(email="f@example.com", password="correct horse"))
-    conversation = await application.conversations.create(user)
-    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
-    job_id = events[-1].message.job_id  # type: ignore[union-attr]
-    assert job_id is not None
-    backend.costs[job_id] = WholesaleCost(
-        status="delivered", amount=Money(amount=Decimal("0.0002")), failed=Money(amount=Decimal("0.0001"))
-    )
-    shown = await application.network.with_costs(user.id, await store.list_messages(conversation.id))
-    totals = application.network.conversation_totals(await store.conversation_totals(conversation.id), shown)
-    assert (totals.wholesale.amount, totals.wholesale_failed.amount) == (Decimal("0.0002"), Decimal("0.0001"))
 
 
 async def test_unavailable_backend_refuses_before_any_message_is_stored(

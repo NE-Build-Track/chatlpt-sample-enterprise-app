@@ -173,5 +173,4 @@ async def test_partial_text_survives_a_failure_mid_stream(
         reply.state == "uncertain"
         and reply.content == "half an "
         and reply.job_id is not None  # its network cost is read from the engine (D29)
-        and reply.wholesale is None
     )

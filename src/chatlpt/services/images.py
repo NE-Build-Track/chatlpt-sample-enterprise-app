@@ -11,7 +11,6 @@ from chatlpt.contracts import (
     TokenUsage,
     UsageRecord,
     User,
-    WholesaleCost,
 )
 from chatlpt.errors import AppError, ChatUnavailable
 from chatlpt.protocols import Clock, ImageBackend, ImageFiles, ImagePriceSource, ImageRepo, UsageLedger
@@ -108,10 +107,7 @@ class ImageService:
                 "flagged": result.flagged,
             },
         )
-        if image.job_id is None:
-            return image
-        pending = WholesaleCost(status="pending", orchestrator_url=image.orchestrator_url)
-        return image.model_copy(update={"wholesale": pending})  # shown, never stored (D29)
+        return image
 
     async def open(self, user: User, image_id: UUID) -> tuple[GeneratedImage, str]:
         """The image and its file path, for the owner only. Others get NotFound."""

@@ -1,8 +1,8 @@
 import { useMyUsage } from "@/api/conversations";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { formatMoney, formatTokens, networkSpent } from "./format";
+import { formatMoney, formatTokens } from "./format";
 
-// This month's usage: retail, what the customer pays, vs. what the Livepeer network charged (D29).
+// This month's usage and what it cost the user. What the network charged is for admins (D42).
 export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const usage = useMyUsage();
   const t = usage.data;
@@ -11,10 +11,7 @@ export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         ["Replies", String(t.replies)],
         ["Images", String(t.images)],
         ["Tokens in / out", `${formatTokens(t.prompt_tokens)} / ${formatTokens(t.completion_tokens)}`],
-        ["Retail", formatMoney(t.retail)],
-        ["Network, delivered", formatMoney(t.wholesale)],
-        ["Network, failed after payment", formatMoney(t.wholesale_failed)],
-        ["Network, total", formatMoney(networkSpent(t))],
+        ["Cost", formatMoney(t.retail)],
       ]
     : [];
   return (
@@ -22,7 +19,7 @@ export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Usage this month</DialogTitle>
-          <DialogDescription>Retail is what you pay. Network is what the Livepeer network charged.</DialogDescription>
+          <DialogDescription>What you used and what it costs you.</DialogDescription>
         </DialogHeader>
         {!t ? (
           <p className="text-sm text-muted-foreground">{usage.isError ? "Usage is unavailable right now." : "Loading…"}</p>
@@ -34,11 +31,6 @@ export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                 <dd className="text-right tabular-nums">{value}</dd>
               </div>
             ))}
-            {t.wholesale_pending > 0 && (
-              <p className="col-span-2 pt-1 text-xs text-muted-foreground">
-                {t.wholesale_pending} network {t.wholesale_pending === 1 ? "cost is" : "costs are"} still arriving.
-              </p>
-            )}
           </dl>
         )}
       </DialogContent>

@@ -35,7 +35,7 @@ retail price and paid from their own allocation (D39).
 - `chatlpt_ask` lands in that user's conversations with its retail charge; another user's conversation is not
   found.
 - A company account that is not connected can spend nothing and is told where to connect it.
-- Claude Code asks one paid question, and the reply and both costs show on the website.
+- Claude Code asks one paid question, and the reply and its price show on the website, and both costs on the admin page.
 
 ## Progress
 

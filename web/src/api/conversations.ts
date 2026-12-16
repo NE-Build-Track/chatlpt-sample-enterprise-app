@@ -17,10 +17,6 @@ export function useConversation(id: string | undefined) {
     queryKey: conversationKeys.one(id ?? ""),
     queryFn: () => request(ConversationOut, `/api/conversations/${id}`),
     enabled: Boolean(id),
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      return data?.messages.some((m) => m.wholesale?.status === "pending") ? 15_000 : false;
-    },
   });
 }
 
@@ -83,7 +79,5 @@ export function useMyUsage() {
     queryKey: ["usage", "me"],
     queryFn: () => request(UsageTotals, "/api/usage/me"),
     staleTime: 15_000,
-    // Network costs arrive after the reply; keep polling the totals while any are pending.
-    refetchInterval: (query) => (query.state.data?.wholesale_pending ? 15_000 : false),
   });
 }
