@@ -58,10 +58,12 @@ def test_the_env_example_has_no_comment_after_an_empty_setting() -> None:
 
 def test_compose_gives_the_engine_time_to_stop() -> None:
     """Docker kills a container 10 s after asking it to stop. The engine waits longer for work already paid."""
-    compose = Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml"
-    grace = re.search(r"^    stop_grace_period: (\d+)s$", compose.read_text(), re.MULTILINE)
-    waits = ("stream_drain_timeout_s", "session_drain_timeout_s", "async_drain_timeout_s")
-    needed = sum(EngineSettings.model_fields[name].default for name in waits)
+    compose = (Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml").read_text()
+    grace = re.search(r"^    stop_grace_period: (\d+)s$", compose, re.MULTILINE)
+    needed = 0.0
+    for name in ("stream_drain_timeout_s", "session_drain_timeout_s", "async_drain_timeout_s"):
+        ours = re.search(rf'^      LPB_{name.upper()}: "(\d+)"', compose, re.MULTILINE)
+        needed += float(ours[1]) if ours else EngineSettings.model_fields[name].default
     assert grace is not None and int(grace[1]) > needed, (
         f"set chatlpt's stop_grace_period in deploy/compose.yaml to more than the engine's {needed:.0f} s"
     )

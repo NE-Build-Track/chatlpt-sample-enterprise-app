@@ -157,8 +157,9 @@ Log events: `background.asked`, `background.waiting` (the engine could not take 
 `background.asked_again`, `background.ended`, and `background.settle_failed` (ChatLPT's own failure, such as a full
 disk; tried again every 30 seconds until it works).
 
-A stop: compose gives ChatLPT 90 seconds (`stop_grace_period`), as the engine waits up to 30 for a picture being drawn
-and as long again for open replies. Give any other host at least as long. Work still running then is cut off, as above.
+A stop: compose gives ChatLPT 120 seconds (`stop_grace_period`), as the engine waits up to 60 for a picture being drawn
+(`LPB_ASYNC_DRAIN_TIMEOUT_S`; its default of 30 was half a second from too short on 16 December 2026), 30 for open replies
+and 10 for calls. Give any other host the same two settings. Work still running then is cut off, as above.
 
 ## Failure modes a user can see
 
