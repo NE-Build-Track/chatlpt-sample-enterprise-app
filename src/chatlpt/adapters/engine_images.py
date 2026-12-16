@@ -15,6 +15,7 @@ from livepeer_builder import (
     ActorApi,
     ActorContext,
     EngineError,
+    Job,
     JobFailed,
     JobRequest,
     NoCapacity,
@@ -24,8 +25,8 @@ from livepeer_builder import (
     ProviderUnavailable,
 )
 
-from chatlpt.adapters.engine import failure_from
 from chatlpt.adapters.engine_actors import EngineActors
+from chatlpt.adapters.engine_failures import failure_from
 from chatlpt.adapters.envelope import read_envelope
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
@@ -57,6 +58,8 @@ class EngineImageResult:
 class EngineImages:
     """The ImageBackend: one buffered ``jobs.run`` per picture on the fal FLUX app (D25)."""
 
+    refuses_at_first = False
+
     def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
         self._actors = actors
@@ -68,11 +71,9 @@ class EngineImages:
             return False, f"no runner advertises {self.app} on the approved orchestrators"
         return True, None
 
-    async def generate(
-        self, user_id: UUID, prompt: str, image_size: str, operation_ref: str
-    ) -> EngineImageResult:
+    def request(self, prompt: str, image_size: str, operation_ref: str) -> JobRequest:
         payload = {"prompt": prompt, "image_size": image_size, "num_images": 1, "enable_safety_checker": True}
-        request = JobRequest(
+        return JobRequest(
             app=self.app,
             path="/",
             method="POST",
@@ -81,6 +82,11 @@ class EngineImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
+
+    async def generate(
+        self, user_id: UUID, prompt: str, image_size: str, operation_ref: str
+    ) -> EngineImageResult:
+        request = self.request(prompt, image_size, operation_ref)
         data, job_id, orchestrator_url = await _run(self._engine, await self._actors.payer(user_id), request)
         return EngineImageResult(data, job_id, orchestrator_url)
 
@@ -152,8 +158,20 @@ class OpenAIImageResult:
         self.orchestrator_url = orchestrator_url
 
 
+def picture_from(
+    data: dict[str, Any], job_id: UUID, orchestrator_url: str | None
+) -> EngineImageResult | OpenAIImageResult:
+    """The picture in a stored answer, told by its shape: the picture app may have been changed since it was
+    asked. Raises ReplyFailed when there is none."""
+    if "output" in data:
+        return EngineImageResult(data, job_id, orchestrator_url)
+    return OpenAIImageResult(data, job_id, orchestrator_url)
+
+
 class EngineOpenAIImages:
     """The ImageBackend for a runner that speaks ``openai.images.v1`` (D30)."""
+
+    refuses_at_first = True  # ai1's runner answers 400 to a first request and draws the same one next (T13)
 
     def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
         self._engine = engine
@@ -175,13 +193,11 @@ class EngineOpenAIImages:
             return False, f"no runner for {self.app} names its model"
         return True, None
 
-    async def generate(
-        self, user_id: UUID, prompt: str, image_size: str, operation_ref: str
-    ) -> OpenAIImageResult:
+    def request(self, prompt: str, image_size: str, operation_ref: str) -> JobRequest:
         model = self._model()
         if model is None:  # the profile requires it; asking without it would pay for a refusal
             raise ChatUnavailable(f"no runner for {self.app} names its model")
-        request = JobRequest(
+        return JobRequest(
             app=self.app,
             path=OPENAI_IMAGES_PATH,
             method="POST",
@@ -191,6 +207,11 @@ class EngineOpenAIImages:
             max_attempts=self._max_attempts,
             timeout_s=120,
         )
+
+    async def generate(
+        self, user_id: UUID, prompt: str, image_size: str, operation_ref: str
+    ) -> OpenAIImageResult:
+        request = self.request(prompt, image_size, operation_ref)
         actor = await self._actors.payer(user_id)
         try:
             data, job_id, orchestrator_url = await _run(self._engine, actor, request)
@@ -215,6 +236,8 @@ def _refused_input(exc: ReplyFailed) -> bool:
     """The runner answered 400 and certainly did no work (the engine's ``fix_request``, builder-core D71): a
     timeout or an uncertain job is ``check`` and is not asked again."""
     cause = exc.__cause__
-    if not isinstance(cause, JobFailed) or cause.job.failure is None:
-        return False
-    return cause.job.failure.status_code == 400 and cause.job.recovery == "fix_request"
+    return isinstance(cause, JobFailed) and refused_input(cause.job)
+
+
+def refused_input(job: Job) -> bool:
+    return job.failure is not None and job.failure.status_code == 400 and job.recovery == "fix_request"

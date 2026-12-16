@@ -17,6 +17,7 @@ from chatlpt.http.routes_admin import admin_router
 from chatlpt.http.routes_auth import auth_router, oauth_redirect_uris
 from chatlpt.http.routes_chat import chat_router
 from chatlpt.http.routes_connect import CALLBACK_PATH, connect_router
+from chatlpt.http.routes_jobs import jobs_router
 from chatlpt.http.routes_voice import voice_router
 from chatlpt.http.sessions import Sessions, current_user_dependency
 from chatlpt.runtime import Application, package_version, public_url
@@ -72,6 +73,7 @@ def create_app(app: Application, *, manage_lifecycle: bool = True) -> FastAPI:
     api.include_router(auth_router(app, sessions, current_user))
     api.include_router(chat_router(app, current_user))
     api.include_router(admin_router(app, current_user))
+    api.include_router(jobs_router(app, current_user))
     api.include_router(voice_router(app, sessions, current_user))
     api.include_router(connect_router(app, sessions, current_user))
     if app.mcp is not None:
