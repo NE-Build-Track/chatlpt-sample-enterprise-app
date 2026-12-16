@@ -44,6 +44,7 @@ CONFINED: dict[str, tuple[str, ...]] = {
     "mcp_types": ("http/mcp.py",),
     "livepeer_gateway": (),  # the engine owns the SDK; discovery decorates the engine's source
     "authlib": ("adapters/oauth.py",),
+    "joserfc": ("adapters/oauth.py",),
     "httpx": ("adapters/images.py",),
     "httpx2": ("adapters/oauth.py",),  # what authlib uses
     "argon2": ("adapters/passwords.py",),

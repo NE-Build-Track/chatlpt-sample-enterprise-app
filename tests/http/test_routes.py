@@ -169,7 +169,8 @@ async def test_admin_routes_require_an_admin(client: httpx.AsyncClient, applicat
 
 
 async def test_providers_lists_nothing_when_unconfigured(client: httpx.AsyncClient) -> None:
-    assert (await client.get("/api/auth/providers")).json() == {"providers": [], "allow_signup": True}
+    ways = (await client.get("/api/auth/providers")).json()
+    assert (ways["providers"], ways["allow_signup"]) == ([], True)
     assert (await client.get("/api/auth/oauth/google/start")).status_code == 404
 
 

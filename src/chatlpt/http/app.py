@@ -16,6 +16,7 @@ from chatlpt.http.mcp import mount_chatlpt_mcp
 from chatlpt.http.routes_admin import admin_router
 from chatlpt.http.routes_auth import auth_router, oauth_redirect_uris
 from chatlpt.http.routes_chat import chat_router
+from chatlpt.http.routes_company import SIGN_IN_CALLBACK_PATH, company_router
 from chatlpt.http.routes_connect import CALLBACK_PATH, connect_router
 from chatlpt.http.routes_jobs import jobs_router
 from chatlpt.http.routes_voice import voice_router
@@ -48,6 +49,16 @@ def create_app(app: Application, *, manage_lifecycle: bool = True) -> FastAPI:
             extra={"event": "mcp.redirect", "redirect_uri": public_url(app.settings, CALLBACK_PATH)},
         )
 
+    if app.company is not None:
+        _check_public_base_url(app.settings.public_base_url)
+        _LOG.info(
+            "register this redirect URI with the company's issuer",
+            extra={
+                "event": "auth.company_redirect",
+                "redirect_uri": public_url(app.settings, SIGN_IN_CALLBACK_PATH),
+            },
+        )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if manage_lifecycle:
@@ -71,6 +82,7 @@ def create_app(app: Application, *, manage_lifecycle: bool = True) -> FastAPI:
         return JSONResponse(health.model_dump(mode="json"), status_code=200 if health.ready else 503)
 
     api.include_router(auth_router(app, sessions, current_user))
+    api.include_router(company_router(app, sessions))
     api.include_router(chat_router(app, current_user))
     api.include_router(admin_router(app, current_user))
     api.include_router(jobs_router(app, current_user))

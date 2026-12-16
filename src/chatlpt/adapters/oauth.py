@@ -1,21 +1,28 @@
-"""Sign in with Google and GitHub (authorization code with PKCE), D6, D26, and prove a company account at the
-issuer of MCP's tokens (D39). The only module importing authlib.
+"""Sign in with Google and GitHub (authorization code with PKCE), D6, D26, and prove a company account at its
+issuer, to connect it (D39) or to sign in with it (D43). The only module importing authlib and joserfc.
 
 Google and GitHub return a verified email. Google's comes from its OIDC userinfo endpoint and GitHub's from
 ``/user/emails`` (the primary verified address), each called with the access token just obtained from the
-provider's token endpoint over TLS with our client secret. No ``id_token`` is used, so there is no nonce
-to check. Every provider or network failure becomes NotAuthenticated, so the HTTP layer can send the
-person back to the login page with a plain message.
+provider's token endpoint over TLS with our client secret. No ``id_token`` of theirs is used, so there is no
+nonce to check. A company's issuer is any OpenID Connect one: there the ``id_token`` is the proof, and its
+signature, issuer, audience, times and nonce are all checked. Every provider or network failure becomes
+NotAuthenticated, so the HTTP layer can send the person back to the login page with a plain message.
 """
 
+import hashlib
+from base64 import urlsafe_b64encode
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
 from authlib.integrations.base_client.errors import OAuthError
 from authlib.integrations.httpx_client import AsyncOAuth2Client
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet
 
 from chatlpt.contracts import IssuerIdentity, OAuthIdentity, OAuthProviderName
-from chatlpt.errors import IssuerUnavailable, NotAuthenticated, UnverifiedEmail
+from chatlpt.errors import IssuerUnavailable, NotAuthenticated, UnverifiedEmail, WrongTenant
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105  (an endpoint, not a credential)
@@ -23,6 +30,7 @@ GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 GITHUB_AUTH = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"  # noqa: S105
 GITHUB_API = "https://api.github.com"
+CLOCK_LEEWAY_S = 30  # between the issuer's clock and ours, as the engine allows (LPB_JWT_LEEWAY_S)
 
 
 class _CodeFlow:
@@ -144,25 +152,59 @@ class _IssuerFlow(_CodeFlow):
     name = "issuer"
     scope = "openid email"
 
-    def __init__(self, *args: Any, auth_url: str, token_url: str, userinfo_url: str, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, auth_url: str, token_url: str, keys_url: str, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.auth_url, self.token_url, self._userinfo_url = auth_url, token_url, userinfo_url
+        self.auth_url, self.token_url, self._keys_url = auth_url, token_url, keys_url
 
-    async def identity(self, redirect_uri: str, code: str, code_verifier: str) -> dict[str, Any]:
+    def authorization_url(self, redirect_uri: str, state: str, code_verifier: str) -> str:
+        url, _ = self._client(redirect_uri).create_authorization_url(
+            self.auth_url, state=state, code_verifier=code_verifier, nonce=_nonce(code_verifier)
+        )
+        return str(url)
+
+    async def claims(
+        self, redirect_uri: str, code: str, code_verifier: str, *, issuer: str, algorithms: tuple[str, ...]
+    ) -> dict[str, Any]:
+        """The ID token's claims, once everything OpenID Connect asks of a client has held (Core 3.1.3.7)."""
         token = await self._token(redirect_uri, code, code_verifier)
         async with self._http() as http:
-            answer = await http.get(
-                self._userinfo_url, headers={"Authorization": f"Bearer {token['access_token']}"}
-            )
-        answer.raise_for_status()
-        return dict(answer.json())
+            keys = await http.get(self._keys_url)  # read for each sign-in, so a new key works at once
+        keys.raise_for_status()
+        signed = jwt.decode(token["id_token"], KeySet.import_key_set(keys.json()), algorithms=algorithms)
+        jwt.JWTClaimsRegistry(
+            leeway=CLOCK_LEEWAY_S,
+            iss={"essential": True, "value": issuer},
+            aud={"essential": True, "value": self._client_id},
+            azp={"value": self._client_id},  # when there, whom the token was made for
+            exp={"essential": True},
+            iat={"essential": True},
+            sub={"essential": True},
+            nonce={"essential": True, "value": _nonce(code_verifier)},
+        ).validate(signed.claims)
+        return signed.claims
+
+
+def _nonce(code_verifier: str) -> str:
+    """Ties the ID token to the browser that began: a hash of the verifier in its signed cookie. Labelled, so
+    that it is not the PKCE challenge, which is the verifier's plain hash."""
+    digest = hashlib.sha256(b"chatlpt-nonce:" + code_verifier.encode()).digest()
+    return urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+@dataclass(frozen=True)
+class TenantClaim:
+    """The claim that names a person's tenant, and the one tenant this ChatLPT serves."""
+
+    name: str
+    value: str
 
 
 class IssuerAccounts:
-    """ChatLPT's own client at the issuer whose access tokens its MCP endpoint takes (``LPB_JWT_ISSUER``).
+    """ChatLPT's own client at the company's issuer (``LPB_JWT_ISSUER``), whose tokens its MCP endpoint takes.
 
-    It proves which subject a signed-in person is there, so a token with that subject is theirs (D39). The
-    endpoints come from the issuer's OpenID discovery document, read on first use and kept once it is good.
+    It proves which subject a person is there: for MCP, so that a token with that subject is theirs (D39), and
+    to sign in to the website (D43). The endpoints come from the issuer's OpenID discovery document, read on
+    first use and kept once it is good.
     """
 
     def __init__(
@@ -171,11 +213,15 @@ class IssuerAccounts:
         client_id: str,
         client_secret: str,
         *,
+        tenant: TenantClaim | None = None,  # None: everybody the issuer lets in is of this ChatLPT's tenant
+        algorithms: tuple[str, ...] = ("RS256", "ES256"),
         allow_http: bool = False,  # a local Keycloak; LPB_JWT_ALLOW_HTTP
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self.issuer = issuer
         self._client = (client_id, client_secret)
+        self._tenant = tenant
+        self._algorithms = algorithms
         self._allow_http = allow_http
         self._transport = transport
         self._flow: _IssuerFlow | None = None
@@ -189,9 +235,19 @@ class IssuerAccounts:
 
     async def exchange(self, redirect_uri: str, code: str, code_verifier: str) -> IssuerIdentity:
         try:
-            info = await (await self._discovered()).identity(redirect_uri, code, code_verifier)
-            return IssuerIdentity(issuer=self.issuer, subject=info["sub"], email=info.get("email"))
-        except (OAuthError, httpx2.HTTPError, ValueError, KeyError) as exc:
+            flow = await self._discovered()
+            claims = await flow.claims(
+                redirect_uri, code, code_verifier, issuer=self.issuer, algorithms=self._algorithms
+            )
+            if self._tenant is not None and claims.get(self._tenant.name) != self._tenant.value:
+                raise WrongTenant(f"the account's {self._tenant.name} is not this ChatLPT's")
+            return IssuerIdentity(
+                issuer=self.issuer,
+                subject=claims["sub"],
+                email=claims.get("email"),
+                display_name=claims.get("name") or claims.get("preferred_username") or "",
+            )
+        except (OAuthError, JoseError, httpx2.HTTPError, ValueError, KeyError) as exc:
             raise NotAuthenticated(f"the company sign-in failed: {type(exc).__name__}") from exc
 
     async def _discovered(self) -> _IssuerFlow:
@@ -207,7 +263,7 @@ class IssuerAccounts:
                 transport=self._transport,
                 auth_url=self._endpoint(document, "authorization_endpoint"),
                 token_url=self._endpoint(document, "token_endpoint"),
-                userinfo_url=self._endpoint(document, "userinfo_endpoint"),
+                keys_url=self._endpoint(document, "jwks_uri"),
             )
         return self._flow
 

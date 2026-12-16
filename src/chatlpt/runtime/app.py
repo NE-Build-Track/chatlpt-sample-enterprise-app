@@ -16,7 +16,6 @@ from livepeer_builder.protocols import Authenticator
 from chatlpt.adapters.clock import SystemClock
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.adapters.oauth import GitHubProvider, GoogleProvider
-from chatlpt.adapters.oauth import IssuerAccounts as IssuerClient
 from chatlpt.adapters.passwords import Argon2Hasher
 from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
@@ -40,6 +39,7 @@ from chatlpt.protocols import (
     VoiceBackend,
     VoicePriceSource,
 )
+from chatlpt.runtime.company import check_sign_in, issuer_client
 from chatlpt.runtime.engine import build_engine
 from chatlpt.runtime.mcp import McpHost, check_mcp
 from chatlpt.services.admin import AdminService
@@ -47,6 +47,7 @@ from chatlpt.services.auth import AuthService
 from chatlpt.services.background import BackgroundPictures
 from chatlpt.services.billing import BillingService
 from chatlpt.services.chat import ChatService
+from chatlpt.services.company import CompanySignIn
 from chatlpt.services.context import ContextService
 from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
@@ -90,19 +91,6 @@ def _linked_users(
         LinkedUserAuthenticator,
         links=links,
         tenant_id=settings.tenant_id,
-    )
-
-
-def _issuer_client(settings: Settings, engine_settings: EngineSettings) -> IssuerClient:
-    issuer, client_id, secret = (
-        engine_settings.jwt_issuer,
-        settings.issuer_client_id,
-        settings.issuer_client_secret,
-    )
-    if not (issuer and client_id and secret):  # check_mcp and the engine's own settings refuse it first
-        raise ValueError("CHATLPT_MCP_ENABLED needs LPB_JWT_ISSUER and ChatLPT's client at it")
-    return IssuerClient(
-        issuer, client_id, secret.get_secret_value(), allow_http=engine_settings.jwt_allow_http
     )
 
 
@@ -169,11 +157,16 @@ class Application:
         self.store = store
         self.backend = backend
         self.clock = clock
-        self.oauth = oauth
+        self.oauth = oauth if settings.local_sign_in else {}
         self._engine = engine
         self.mcp = mcp
         self.issuer = issuer
-        self.links = None if issuer is None else LinkService(store, issuer.issuer)
+        self.links = (
+            None
+            if issuer is None
+            else LinkService(store, issuer.issuer, only_way_in=not settings.local_sign_in)
+        )
+        self.company = CompanySignIn(store, clock) if settings.company_sign_in else None
         # the chat price file is checked against it once discovery answers (D41)
         self._chat_model_source = chat_model_source
         params = ChatParams(
@@ -182,7 +175,15 @@ class Application:
             max_output_tokens=settings.max_output_tokens,
             timeout_s=settings.reply_timeout_s,
         )
-        self.auth = AuthService(store, hasher, clock, allow_signup=settings.allow_signup)
+        if settings.company_sign_in and self.links is None:
+            raise ValueError("company sign-in needs ChatLPT's client at the issuer")
+        self.auth = AuthService(
+            store,
+            hasher,
+            clock,
+            allow_signup=settings.allow_signup,
+            company_only=None if settings.local_sign_in else self.links,
+        )
         self.attempts = AttemptLimiter(clock)
         self.conversations = ConversationService(store, clock, default_thinking=settings.default_thinking)
         self.context = ContextService(
@@ -263,7 +264,9 @@ class Application:
         cls, settings: Settings, engine_settings: EngineSettings | None, opened: contextlib.AsyncExitStack
     ) -> "Application":
         _check_tenant(settings, engine_settings)
+        check_sign_in(settings, engine_settings)
         check_mcp(settings, engine_settings)
+        issuer = issuer_client(settings, engine_settings)
         image_prices = FileImagePriceSource(Path(settings.image_pricing_file))
         _check_picture_app(settings, image_prices.table())
         clock = SystemClock()
@@ -301,7 +304,6 @@ class Application:
         picture_jobs: PictureJobs | None = None
         voice_backend: VoiceBackend | None = None
         mcp: McpHost | None = None
-        issuer: IssuerAccounts | None = None
         if built is not None and settings.tenant_id is not None:  # no tenant, no engine (above)
             from chatlpt.adapters.engine import BufferedEngineChat, StreamingEngineChat
             from chatlpt.adapters.engine_actors import EngineActors
@@ -330,7 +332,6 @@ class Application:
             )
             if settings.mcp_enabled and engine_settings is not None:
                 mcp = McpHost(built_engine, engine_settings)
-                issuer = _issuer_client(settings, engine_settings)
         oauth: dict[str, OAuthProvider] = {}
         if settings.google_client_id and settings.google_client_secret:
             oauth["google"] = GoogleProvider(

@@ -30,6 +30,10 @@ class SignupClosed(NotAuthenticated):
     """No account for this email, and signup is closed."""
 
 
+class WrongTenant(NotAuthenticated):
+    """A good company account of another tenant than the one this ChatLPT serves (D43)."""
+
+
 class AccessDenied(AppError):
     """Signed in, but not allowed (403)."""
 
@@ -66,7 +70,7 @@ class ChatUnavailable(AppError):
 
 
 class IssuerUnavailable(AppError):
-    """The company's sign-in (the issuer of MCP's tokens) cannot be read (503, D39)."""
+    """The company's sign-in (the issuer) cannot be read (503, D39, D43)."""
 
     status_code = 503
 

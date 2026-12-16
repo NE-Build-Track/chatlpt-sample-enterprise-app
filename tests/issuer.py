@@ -1,12 +1,12 @@
-"""A stand-in OpenID provider on localhost: discovery, keys, the code exchange and userinfo, and it signs the
-access tokens an MCP client would send. Real HTTP, because the engine reads its keys with its own client."""
+"""A stand-in OpenID provider on localhost: discovery, keys and the code exchange, and it signs the access
+tokens an MCP client would send. Real HTTP, because the engine reads its keys with its own client."""
 
 import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -17,7 +17,7 @@ SCOPES = "discover jobs.run jobs.read costs.read"
 class StubIssuer:
     def __init__(self) -> None:
         self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.accounts: dict[str, dict[str, Any]] = {}  # authorization code -> userinfo claims
+        self.accounts: dict[str, dict[str, Any]] = {}  # authorization code -> the ID token's claims
         self.exchanges: list[dict[str, str]] = []  # what each token request carried
         issuer = self
 
@@ -39,7 +39,6 @@ class StubIssuer:
             "jwks_uri": self.url + "/keys",
             "authorization_endpoint": self.url + "/authorize",
             "token_endpoint": self.url + "/token",
-            "userinfo_endpoint": self.url + "/userinfo",
         }
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
@@ -62,6 +61,26 @@ class StubIssuer:
         }
         return jwt.encode(payload, self._key, algorithm="RS256", headers={"kid": "k1", "typ": "at+jwt"})
 
+    def id_token(self, claims: dict[str, Any], *, alg: str = "RS256", **header: Any) -> str:
+        now = int(time.time())
+        payload = {
+            "iss": self.url,
+            "aud": "chatlpt",
+            "azp": "chatlpt",
+            "iat": now,
+            "exp": now + 300,
+            **claims,
+        }
+        key: Any = self._key if alg == "RS256" else "the-clients-secret-used-as-a-key"
+        return jwt.encode(payload, key, algorithm=alg, headers={"kid": "k1", **header})
+
+    def sign_in(self, url: str, account: dict[str, Any]) -> dict[str, str]:
+        """A person signs in at the authorization URL; what their browser brings back to the callback."""
+        asked = {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
+        code = f"code-{len(self.accounts)}"
+        self.accounts[code] = {"nonce": asked["nonce"], **account}
+        return {"code": code, "state": asked["state"]}
+
     def _answer(self, request: BaseHTTPRequestHandler, form: str | None) -> None:
         path = request.path.removeprefix("/realm")
         status, body = 200, {}
@@ -74,12 +93,15 @@ class StubIssuer:
             sent = {name: values[0] for name, values in parse_qs(form).items()}
             self.exchanges.append(sent)
             if sent.get("code") in self.accounts:
-                body = {"access_token": sent["code"], "token_type": "Bearer", "expires_in": 60}
+                signed = self.id_token(self.accounts[sent["code"]])
+                body = {
+                    "access_token": "opaque",
+                    "token_type": "Bearer",
+                    "expires_in": 60,
+                    "id_token": signed,
+                }
             else:
                 status, body = 400, {"error": "invalid_grant"}
-        elif path == "/userinfo":
-            bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
-            status, body = (200, self.accounts[bearer]) if bearer in self.accounts else (401, {})
         else:
             status = 404
         payload = json.dumps(body).encode()

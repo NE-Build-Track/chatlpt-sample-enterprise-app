@@ -1,8 +1,11 @@
 """Whose access token this is: the engine's token check, resolved to a ChatLPT user (D39).
 
-The engine's own authenticator verifies the token (signature, issuer, audience, expiry). This one wraps it and
-answers the actor the web app uses for that person, so both share one allocation. The token's subject is
-looked up as a linked company account, never by email.
+The engine's own authenticator verifies the token (signature, issuer, audience, expiry) and reads its tenant.
+This one wraps it and answers the actor the web app uses for that person, so both share one allocation. The
+token's subject is looked up as a linked company account, never by email.
+
+A ChatLPT serves one tenant. Where a claim names each token's (``LPB_JWT_TENANT_CLAIM``, D43), another
+tenant's token is refused before anything is looked up.
 
 The actor has no permission in the engine: ChatLPT's tools need none, and the engine's own, which would show
 what the network charges or spend with no charge in ChatLPT's books, are not served (``http/mcp.py``). A token
@@ -29,6 +32,8 @@ class LinkedUserAuthenticator:
         token = await self._inner.authenticate(request)
         if token is None or token.auth is None or token.auth.issuer is None:
             return None
+        if token.tenant_id != self._tenant_id:
+            raise AccessDenied("this company account is of another tenant than the one this ChatLPT serves")
         if "jobs.run" not in token.permissions:
             raise AccessDenied("this sign-in may not spend: ask for the jobs.run scope")
         user = await self._links.user_by_issuer(token.auth.issuer, token.actor_id)

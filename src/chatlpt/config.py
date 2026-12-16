@@ -38,7 +38,10 @@ class Settings(Contract):
     secure_cookies: bool = False  # set true behind TLS
     trust_forwarded_for: bool = False  # behind a reverse proxy: rate-limit by X-Forwarded-For (D26)
 
-    # identity
+    # identity. Who may sign in to the website (plan 13, D43): "local" is email and password, with Google and
+    # GitHub when configured; "company" is accounts of the company's issuer and no others; "both" is both. The
+    # issuer is the engine's (LPB_JWT_*) and ChatLPT's client there is issuer_client_*, as for MCP below.
+    sign_in: Literal["local", "company", "both"] = "local"
     allow_signup: bool = True  # D5; open by default; close it for a public deployment (docs/RELIABILITY.md)
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
@@ -103,6 +106,14 @@ class Settings(Contract):
 
     # operations
     log_json: bool = True
+
+    @property
+    def local_sign_in(self) -> bool:
+        return self.sign_in != "company"
+
+    @property
+    def company_sign_in(self) -> bool:
+        return self.sign_in != "local"
 
     @property
     def approved_orchestrator_hosts(self) -> frozenset[str]:

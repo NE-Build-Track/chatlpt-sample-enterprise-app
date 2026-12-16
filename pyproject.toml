@@ -22,6 +22,7 @@ dependencies = [
     "aiosqlite>=0.20",
     "argon2-cffi>=23.1",
     "authlib>=1.3",
+    "joserfc>=1.8",  # the company sign-in's ID token (D43); authlib brings it
     "httpx>=0.27",
     "httpx2>=2.18",  # authlib's client when installed, and the MCP SDK installs it; oauth.py must use the same
     # D2: releases/m4 at c180610 (2026-12-14, builder-core #116: per-actor payment, D31; a job's recovery,

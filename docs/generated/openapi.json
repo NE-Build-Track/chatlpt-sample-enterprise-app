@@ -187,7 +187,13 @@
         "type": "object"
       },
       "CompanyAccount": {
+        "description": "``can_disconnect`` is false when the person signs in to ChatLPT with it (D43).",
         "properties": {
+          "can_disconnect": {
+            "default": true,
+            "title": "Can Disconnect",
+            "type": "boolean"
+          },
           "email": {
             "anyOf": [
               {
@@ -1388,9 +1394,20 @@
         "type": "object"
       },
       "ProvidersOut": {
+        "description": "The ways in: ``password`` is email and password, ``company`` the company's own sign-in (D43).",
         "properties": {
           "allow_signup": {
             "title": "Allow Signup",
+            "type": "boolean"
+          },
+          "company": {
+            "default": false,
+            "title": "Company",
+            "type": "boolean"
+          },
+          "password": {
+            "default": true,
+            "title": "Password",
             "type": "boolean"
           },
           "providers": {
@@ -1595,6 +1612,17 @@
       "User": {
         "additionalProperties": false,
         "properties": {
+          "company_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Email"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",

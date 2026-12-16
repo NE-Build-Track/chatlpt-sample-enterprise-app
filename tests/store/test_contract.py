@@ -285,7 +285,9 @@ async def test_a_company_account_is_one_user_and_a_user_one_account_per_issuer(a
     first = IssuerIdentity(issuer=here, subject="s-1", email="a@corp.example")
     await app_store.link_issuer(ann.id, first)
     await app_store.link_issuer(ann.id, IssuerIdentity(issuer=there, subject="s-1"))
-    assert await app_store.user_by_issuer(here, "s-1") == ann
+    assert await app_store.user_by_issuer(here, "s-1") == ann.model_copy(
+        update={"company_email": "a@corp.example"}  # shown with the user, wherever they are read
+    )
     assert await app_store.issuer_link(ann.id, here) == first
     assert await app_store.user_by_issuer("https://third.example", "s-1") is None  # a subject is per issuer
 
@@ -299,6 +301,19 @@ async def test_a_company_account_is_one_user_and_a_user_one_account_per_issuer(a
 
     await app_store.unlink_issuer(bob.id, here)
     assert await app_store.user_by_issuer(here, "s-2") is None
+
+
+async def test_a_company_user_is_made_with_their_link_or_not_at_all(app_store: AppStore) -> None:
+    ann = user("company+1@invalid")
+    account = IssuerIdentity(issuer="https://login.example", subject="s-1", email="a@corp.example")
+    await app_store.create_company_user(ann, account)
+    shown = ann.model_copy(update={"company_email": "a@corp.example"})
+    assert await app_store.user_by_issuer(account.issuer, "s-1") == shown
+    assert await app_store.user_by_id(ann.id) == shown and await app_store.list_users() == [shown]
+    assert await app_store.user_by_email("a@corp.example") is None  # shown, never looked up
+    with pytest.raises(Conflict):
+        await app_store.create_company_user(user("company+2@invalid"), account)
+    assert await app_store.list_users() == [shown]
 
 
 async def test_a_call_ends_with_its_ledger_row_or_not_at_all(tmp_path: object) -> None:

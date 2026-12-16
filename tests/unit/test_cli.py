@@ -88,6 +88,7 @@ def test_make_admin_refuses_an_unverified_email_unless_told(
     assert main(["revoke-admin", "g@example.com"]) == 0
     assert json.loads(capsys.readouterr().out)["is_admin"] is False
     assert main(["make-admin", "nobody@example.com"]) == 1
+    assert main(["make-admin", "8f3c8f0e-0000-4000-8000-000000000000"]) == 1  # or nobody's id
 
 
 async def test_serve_stops_the_application_when_the_server_cannot_be_built(

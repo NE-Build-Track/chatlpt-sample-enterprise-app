@@ -15,6 +15,7 @@ OAuthProviderName = Literal["google", "github"]
 
 
 UNCLAIMED_PREFIX = "unclaimed+"  # a retired account's email: unclaimed+<id>@invalid (D26)
+COMPANY_PREFIX = "company+"  # the email of an account made by company sign-in: company+<id>@invalid (D43)
 
 
 class User(Contract):
@@ -27,6 +28,14 @@ class User(Contract):
     # True only when Google or GitHub confirmed this email (D26). A password signup is unverified, and a
     # provider sign-in with the same email claims it.
     email_verified: bool = False
+    # What the company's issuer calls the connected account. Shown, and never used to find a user (D43).
+    company_email: str | None = None
+
+    @property
+    def company(self) -> bool:
+        """Made by company sign-in (D43), which is its only way in. Its ``email`` is a placeholder, so no
+        password, Google, GitHub or claim, which all go by email, can reach it."""
+        return self.email.startswith(COMPANY_PREFIX)
 
     @property
     def unclaimed(self) -> bool:
@@ -60,15 +69,16 @@ NOT_CONNECTED = "not-connected"  # the MCP actor of a company account that is no
 
 
 class IssuerIdentity(Contract):
-    """A company account at the issuer of MCP's access tokens, linked to a ChatLPT user (D39).
+    """A company account at the issuer, linked to a ChatLPT user: for MCP (D39) and to sign in (D43).
 
     The pair (``issuer``, ``subject``) is the identity: a subject means nothing at another issuer. The email
-    is only shown to its owner, never matched: nothing here says the issuer verified it.
+    and the name are only shown, never matched: nothing here says the issuer verified them.
     """
 
     issuer: str
     subject: str = Field(min_length=1, max_length=200)  # what the engine takes of a token's ``sub``
     email: str | None = None
+    display_name: str = ""  # what a new account is called; not kept with the link
 
 
 class ClaimNeeded(Contract):

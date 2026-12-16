@@ -18,7 +18,7 @@ from uuid import UUID
 import httpx
 import httpx2
 import pytest
-from livepeer_builder import AuthRequest, EngineSettings
+from livepeer_builder import AccessDenied, ActorContext, AuthProvenance, AuthRequest, EngineSettings
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
@@ -41,6 +41,7 @@ from chatlpt.http import create_app
 from chatlpt.http.mcp import ENGINE_TOOLS
 from chatlpt.runtime import Application, McpHost
 from chatlpt.runtime.engine import build_engine
+from chatlpt.services.company import CompanySignIn
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, ScriptedBackend, StaticPrices
 from tests.http.conftest import HEADERS, drawing, signup
 from tests.issuer import StubIssuer
@@ -220,6 +221,33 @@ async def test_a_disabled_user_and_a_token_that_may_not_spend_are_refused(served
     assert disabled.status_code == 403 and "disabled" in disabled.json()["detail"]
 
 
+async def test_another_tenants_token_is_refused_even_for_a_connected_account(store: MemoryStore) -> None:
+    """As when the operator starts naming tenants by a claim after accounts were connected (D43)."""
+    ann = ActorContext(
+        actor_id="ann", tenant_id="rival", permissions=frozenset({"jobs.run"}),
+        auth=AuthProvenance(method="jwt", issuer="https://login.example"),
+    )  # fmt: skip
+
+    class Verified:
+        async def authenticate(self, request: AuthRequest) -> ActorContext:
+            return ann
+
+        def challenge(self) -> str | None:
+            return None
+
+    user = User(
+        id=UUID(int=1), email="ann@example.com", display_name="Ann", is_admin=False, disabled=False,
+        created_at=FixedClock().now(),
+    )  # fmt: skip
+    await store.create_user(user, None)
+    await store.link_issuer(user.id, IssuerIdentity(issuer="https://login.example", subject="ann"))
+    request = AuthRequest(method="POST", path="/mcp", headers={}, endpoint="mcp")
+    with pytest.raises(AccessDenied, match="another tenant"):
+        await LinkedUserAuthenticator(Verified(), store, tenant_id=TENANT).authenticate(request)
+    actor = await LinkedUserAuthenticator(Verified(), store, tenant_id="rival").authenticate(request)
+    assert actor is not None and actor.actor_id == str(user.id)
+
+
 # -- the tools --------------------------------------------------------------------------------------
 
 
@@ -387,9 +415,7 @@ async def connect(served: Served, web: httpx.AsyncClient, account: dict[str, Any
     assert query["redirect_uri"] == [BASE + "/api/connect/callback"] and query["code_challenge_method"] == [
         "S256"
     ]
-    code = f"code-{account['sub']}"
-    served.idp.accounts[code] = account
-    return await web.get("/api/connect/callback", params={"code": code, "state": query["state"][0]})
+    return await web.get("/api/connect/callback", params=served.idp.sign_in(asked.geturl(), account))
 
 
 async def test_a_person_connects_uses_and_disconnects_their_account(served: Served) -> None:
@@ -398,7 +424,8 @@ async def test_a_person_connects_uses_and_disconnects_their_account(served: Serv
         assert (await web.get("/api/connect")).json() == {"mcp_url": MCP_URL, "account": None}
         back = await connect(served, web, {"sub": "ann-7", "email": "ann@corp.example"})
         assert (back.status_code, back.headers["location"]) == (302, "/connect")
-        assert (await web.get("/api/connect")).json()["account"] == {"email": "ann@corp.example"}
+        account = {"email": "ann@corp.example", "can_disconnect": True}
+        assert (await web.get("/api/connect")).json()["account"] == account
         sent = served.idp.exchanges[-1]
         assert sent["code_verifier"] and sent["redirect_uri"] == BASE + "/api/connect/callback"
         async with served.mcp(served.token("ann-7")) as mcp:
@@ -419,9 +446,19 @@ async def test_the_newest_proof_of_an_account_wins(served: Served, caplog: pytes
         with caplog.at_level("INFO"):
             await connect(served, second, {"sub": "ann-7"})
         assert (await first.get("/api/connect")).json()["account"] is None
-        assert (await second.get("/api/connect")).json()["account"] == {"email": None}
+        assert (await second.get("/api/connect")).json()["account"]["email"] is None
     line = next(r for r in caplog.records if getattr(r, "event", "") == "auth.issuer_linked")
     assert line.moved_from == ann["id"]  # type: ignore[attr-defined]
+
+
+async def test_an_account_that_signs_in_here_itself_is_not_connected_to_another(served: Served) -> None:
+    mine = IssuerIdentity(issuer=served.idp.url, subject="ann-7", email="ann@corp.example")
+    ann = await CompanySignIn(served.store, FixedClock()).sign_in(mine)
+    async with served.web() as web:
+        await signup(web, "eve@example.com")
+        back = await connect(served, web, {"sub": "ann-7"})
+        assert back.headers["location"] == "/connect?error=taken"
+    assert await served.store.user_by_issuer(served.idp.url, "ann-7") == ann
 
 
 async def test_only_the_person_who_began_can_finish(served: Served) -> None:
@@ -430,11 +467,10 @@ async def test_only_the_person_who_began_can_finish(served: Served) -> None:
         await signup(other, "eve@example.com")
         assert (await other.post("/api/connect/start", headers={"x-chatlpt": "0"})).status_code == 401
         started = await other.post("/api/connect/start")
-        state = parse_qs(urlsplit(started.json()["url"]).query)["state"][0]
-        served.idp.accounts["eves"] = {"sub": "eve-1"}
+        eves = served.idp.sign_in(started.json()["url"], {"sub": "eve-1"})
         # Eve's round trip, cookie and all, finished in Ann's browser, would make Eve's tokens act as Ann
         web.cookies.set("chatlpt_oauth", other.cookies["chatlpt_oauth"], domain="localhost.local", path="/")
-        back = await web.get("/api/connect/callback", params={"code": "eves", "state": state})
+        back = await web.get("/api/connect/callback", params=eves)
         assert back.headers["location"] == "/connect?error=failed"
         assert (await web.get("/api/connect")).json()["account"] is None
 

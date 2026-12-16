@@ -292,11 +292,20 @@ class MemoryStore(MemoryJobs):
         if password_hash is not None:
             self.hashes[user.id] = password_hash
 
-    async def user_by_id(self, user_id: UUID) -> User | None:
-        return self.users.get(user_id)
+    async def create_company_user(self, user: User, identity: IssuerIdentity) -> None:
+        if any((k.issuer, k.subject) == (identity.issuer, identity.subject) for _, k in self.issuer_links):
+            raise Conflict("that company account already has a user")
+        await self.create_user(user, None)
+        await self.link_issuer(user.id, identity)
+
+    async def user_by_id(self, user_id: UUID | None) -> User | None:
+        user = None if user_id is None else self.users.get(user_id)
+        email = max((k.email or "" for owner, k in self.issuer_links if owner == user_id), default="")
+        return user and user.model_copy(update={"company_email": email or None})  # as SQL joins it
 
     async def user_by_email(self, email: str) -> User | None:
-        return next((u for u in self.users.values() if u.email == email.lower()), None)
+        found = (u.id for u in self.users.values() if u.email == email.lower())
+        return await self.user_by_id(next(found, None))
 
     async def password_hash(self, user_id: UUID) -> str | None:
         return self.hashes.get(user_id)
@@ -313,12 +322,11 @@ class MemoryStore(MemoryJobs):
             for owner, link in self.issuer_links
             if link.issuer != identity.issuer or (owner != user_id and link.subject != identity.subject)
         ]
-        self.issuer_links = [*kept, (user_id, identity)]
+        self.issuer_links = [*kept, (user_id, identity.model_copy(update={"display_name": ""}))]
 
     async def user_by_issuer(self, issuer: str, subject: str) -> User | None:
         found = (u for u, link in self.issuer_links if (link.issuer, link.subject) == (issuer, subject))
-        user_id = next(found, None)
-        return None if user_id is None else self.users.get(user_id)
+        return await self.user_by_id(next(found, None))
 
     async def issuer_link(self, user_id: UUID, issuer: str) -> IssuerIdentity | None:
         return next((k for u, k in self.issuer_links if u == user_id and k.issuer == issuer), None)
@@ -327,8 +335,7 @@ class MemoryStore(MemoryJobs):
         self.issuer_links = [(u, k) for u, k in self.issuer_links if u != user_id or k.issuer != issuer]
 
     async def user_by_identity(self, provider: OAuthProviderName, subject: str) -> User | None:
-        user_id = self.identities.get((provider, subject))
-        return None if user_id is None else self.users.get(user_id)
+        return await self.user_by_id(self.identities.get((provider, subject)))
 
     async def set_disabled(self, user_id: UUID, disabled: bool) -> None:
         self.users[user_id] = self.users[user_id].model_copy(update={"disabled": disabled})
@@ -349,7 +356,8 @@ class MemoryStore(MemoryJobs):
         await self.link_identity(new_user.id, identity)
 
     async def list_users(self) -> list[User]:
-        return sorted(self.users.values(), key=lambda u: u.created_at)
+        people = [user for user_id in self.users if (user := await self.user_by_id(user_id))]
+        return sorted(people, key=lambda u: u.created_at)
 
     # conversations
     async def create_conversation(self, conversation: Conversation) -> None:
