@@ -18,7 +18,7 @@ from uuid import UUID
 import httpx
 import httpx2
 import pytest
-from livepeer_builder import EngineSettings
+from livepeer_builder import AuthRequest, EngineSettings
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
@@ -26,9 +26,19 @@ from pydantic import SecretStr
 from chatlpt.adapters.engine_auth import LinkedUserAuthenticator
 from chatlpt.adapters.oauth import IssuerAccounts
 from chatlpt.config import Settings
-from chatlpt.contracts import IssuerIdentity, NewUser, ReplyChunk, TokenUsage, ToolCall, User
+from chatlpt.contracts import (
+    IssuerIdentity,
+    Money,
+    NewUser,
+    ReplyChunk,
+    TokenUsage,
+    ToolCall,
+    User,
+    WholesaleCost,
+)
 from chatlpt.errors import ReplyFailed
 from chatlpt.http import create_app
+from chatlpt.http.mcp import ENGINE_TOOLS
 from chatlpt.runtime import Application, McpHost
 from chatlpt.runtime.engine import build_engine
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, ScriptedBackend, StaticPrices
@@ -192,13 +202,12 @@ async def test_an_account_that_is_not_connected_may_do_nothing_and_is_told_where
     await served.person("ann@example.com", "ann")
     stranger = served.token("stranger", email="ann@example.com")  # an email proves nothing
     async with served.mcp(stranger) as mcp:
-        for tool, arguments in (("chatlpt_ask", {"prompt": "Hi"}), ("chatlpt_conversations", {})):
+        for tool, arguments in (
+            ("chatlpt_ask", {"prompt": "Hi"}),
+            ("chatlpt_conversations", {}),
+            ("chatlpt_usage", {}),
+        ):
             assert f"{BASE}/connect" in refusal(await mcp.call_tool(tool, arguments))
-        me = structured(await mcp.call_tool("whoami", {}))
-        assert (me["actor_id"], me["permissions"]) == ("not-connected", [])
-        assert "offerings" in structured(await mcp.call_tool("list_offerings", {}))  # the network's, public
-        for tool in ("list_jobs", "get_allowance", "get_cost_summary"):
-            assert "access_denied" in refusal(await mcp.call_tool(tool, {}))
     assert backend.calls == []
 
 
@@ -214,40 +223,66 @@ async def test_a_disabled_user_and_a_token_that_may_not_spend_are_refused(served
 # -- the tools --------------------------------------------------------------------------------------
 
 
-async def test_the_tools_are_the_engines_and_ours(served: Served) -> None:
-    await served.person("ann@example.com", "ann")
+async def test_the_tools_are_only_ours(served: Served) -> None:
+    """The engine's own show what the network charges, and ``run_job`` would spend with no charge in our
+    books (D39). A new one in a later builder-core fails here: add it to ``ENGINE_TOOLS``."""
+    ann = await served.person("ann@example.com", "ann")
+    await served.store.set_admin(ann.id, True)  # an admin's are the same
     async with served.mcp(served.token("ann")) as mcp:
         names = {tool.name for tool in (await mcp.list_tools()).tools}
-    assert names == {
-        "chatlpt_ask",
-        "chatlpt_conversations",
-        "whoami",
-        "list_offerings",
-        "describe_offering",
-        "get_rates",
-        "get_allowance",
-        "get_cost_summary",
-        "get_job",
-        "get_job_cost",
-        "get_job_result",
-        "list_jobs",
-        "run_job",
-        "cancel_job",
-    }
+        assert names == {"chatlpt_ask", "chatlpt_conversations", "chatlpt_usage"}
+        for gone in ENGINE_TOOLS:
+            assert "Unknown tool" in refusal(await mcp.call_tool(gone, {}))
+        said = mcp.instructions or ""
+    assert "chatlpt_ask" in said and not any(gone in said for gone in ENGINE_TOOLS)
 
 
-async def test_the_engine_sees_the_website_user_and_lets_them_only_read(served: Served) -> None:
-    """One actor for both, so one allocation. ``run_job`` would spend it with no charge in our books."""
+async def test_the_engine_sees_the_website_user_with_no_permission(served: Served) -> None:
+    """One actor for both, so one allocation. Our tools need nothing of the engine, so an engine tool left
+    on the server by mistake could show or spend nothing."""
+    ann = await served.person("ann@example.com", "ann")
+    gate = served.app.mcp.engine.authenticator  # type: ignore[union-attr]
+    actor = await gate.authenticate(
+        AuthRequest(
+            method="POST",
+            path="/mcp",
+            headers={"authorization": f"Bearer {served.token('ann')}"},
+            endpoint="mcp",
+        )
+    )
+    assert (actor.actor_id, actor.tenant_id, actor.permissions) == (str(ann.id), TENANT, frozenset())
+
+
+async def test_usage_is_retail_for_a_user_and_both_books_for_an_admin(
+    served: Served, backend: ScriptedBackend
+) -> None:
     ann = await served.person("ann@example.com", "ann")
     async with served.mcp(served.token("ann")) as mcp:
-        me = structured(await mcp.call_tool("whoami", {}))
-        assert me["actor_id"] == str(ann.id) and me["tenant_id"] == TENANT
-        assert set(me["permissions"]) == {"discover", "jobs.read", "costs.read"}
-        for tool, arguments in (
-            ("run_job", {"app": "a", "payload": {}}),
-            ("cancel_job", {"job_id": str(UUID(int=1))}),
-        ):
-            assert "permission jobs.run required" in refusal(await mcp.call_tool(tool, arguments))
+        asked = structured(await mcp.call_tool("chatlpt_ask", {"prompt": "Hello?"}))
+        await mcp.call_tool("chatlpt_ask", {"prompt": "And again?"})  # its network cost is not known yet
+        charged = Money(amount=Decimal("0.0021"), currency="USD")
+        backend.costs[backend.job_ids[0]] = WholesaleCost(status="delivered", amount=charged)
+        answer = await mcp.call_tool("chatlpt_usage", {})
+        assert "0.0021" not in str(answer)  # in no form, not only in the field
+        usage = structured(answer)
+        assert (usage["replies"], Decimal(usage["cost_usd"])) == (2, 2 * Decimal(asked["cost_usd"]))
+        assert usage["network"] is None
+
+        await served.store.set_admin(ann.id, True)
+        both = structured(await mcp.call_tool("chatlpt_usage", {}))
+    assert both == usage | {"network": {"delivered_usd": "0.0021", "failed_usd": "0", "pending": 1}}
+
+
+async def test_usage_is_the_persons_own(served: Served) -> None:
+    """An admin's too: everybody's is on the admin page."""
+    await served.person("bob@example.com", "bob")
+    ann = await served.person("ann@example.com", "ann")
+    await served.store.set_admin(ann.id, True)
+    async with served.mcp(served.token("bob")) as mcp:
+        await mcp.call_tool("chatlpt_ask", {"prompt": "Hello?"})
+    async with served.mcp(served.token("ann")) as mcp:
+        usage = structured(await mcp.call_tool("chatlpt_usage", {}))
+    assert (usage["replies"], Decimal(usage["cost_usd"])) == (0, 0)
 
 
 async def test_ask_is_a_normal_reply_of_that_user(
@@ -367,7 +402,9 @@ async def test_a_person_connects_uses_and_disconnects_their_account(served: Serv
         sent = served.idp.exchanges[-1]
         assert sent["code_verifier"] and sent["redirect_uri"] == BASE + "/api/connect/callback"
         async with served.mcp(served.token("ann-7")) as mcp:
-            assert structured(await mcp.call_tool("whoami", {}))["actor_id"] == me["id"]
+            asked = structured(await mcp.call_tool("chatlpt_ask", {"prompt": "Hi"}))
+        mine = (await web.get(f"/api/conversations/{asked['conversation_id']}")).json()
+        assert mine["conversation"]["user_id"] == me["id"]  # on the website, as theirs
         assert (await web.delete("/api/connect")).status_code == 204
         assert (await web.get("/api/connect")).json()["account"] is None
     async with served.mcp(served.token("ann-7")) as mcp:  # at once, with the token it already holds

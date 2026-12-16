@@ -8,8 +8,8 @@ retail price and paid from their own allocation (D39).
 
 ## Scope
 
-- The engine's MCP server (builder-core ISS-30), mounted in ChatLPT's app over the embedded engine, with two
-  tools of ChatLPT's: `chatlpt_ask` and `chatlpt_conversations`.
+- The engine's MCP server (builder-core ISS-30), mounted in ChatLPT's app over the embedded engine, with only
+  ChatLPT's tools on it: `chatlpt_ask`, `chatlpt_conversations` and `chatlpt_usage`.
 - Connecting a company account to a ChatLPT user, on a page of the website.
 - Off by default (`CHATLPT_MCP_ENABLED`). A local company sign-in for trying it (`deploy/keycloak/`).
 - Out of scope: ChatLPT calling other MCP servers (the next plan), and voice over MCP.
@@ -18,7 +18,7 @@ retail price and paid from their own allocation (D39).
 
 1. Link a company account (issuer and subject) to a user, with a round trip to the issuer. Done.
 2. Resolve each MCP access token to that user; refuse a half-configured endpoint at start. Done.
-3. Mount the engine's MCP server and add the two tools. Done.
+3. Mount the engine's MCP server, take its tools off and add ours. Done.
 4. The Connect page. Done.
 5. A free local run: Keycloak, the website and Claude Code's own sign-in. Done.
 6. One paid question from Claude Code, with the picture tool off. Done.
@@ -28,8 +28,10 @@ retail price and paid from their own allocation (D39).
 ## Acceptance
 
 - No token is 401 and names where to sign in; a token for another service is 401.
-- `whoami` gives the website user's id, so both spend one allocation.
-- The engine's `run_job` is refused: it would spend with no charge in ChatLPT's books.
+- A question asked there is the website user's: in their conversations, paid from their one allocation.
+- None of the engine's tools is served: they show what the network charges, and `run_job` would spend with no
+  charge in ChatLPT's books.
+- `chatlpt_usage` shows a user what they paid and nothing of the network's; an admin sees both.
 - `chatlpt_ask` lands in that user's conversations with its retail charge; another user's conversation is not
   found.
 - A company account that is not connected can spend nothing and is told where to connect it.
@@ -81,8 +83,14 @@ GitHub sign-in.
   person signs in again and again. Let in, they get the address of the Connect page from the tool.
 - **A disabled user, and a token without `jobs.run`, are still refused at the gate (403),** so Claude Code shows
   them "Needs authentication" without the reason. Neither is fixed by the person alone.
-- **`run_job` and `cancel_job` stay listed and are refused.** The engine's server has them and its instructions
-  name `run_job`. Taking them off the list is possible and is the owner's call.
+- **The engine's tools are taken off (the owner, 15 December).** A user must never see what the network charges,
+  and the engine's tools show offerings, rates and network costs. `mount_mcp`'s `tools=` hook runs after they are
+  added, so it removes them by name. `run_job` and `cancel_job` had been listed and refused. The actor no longer
+  holds the engine's read permissions either, so a tool left there by mistake would show nothing of a job or a
+  cost.
+- **One usage tool, not one for admins (the owner, 15 December).** What it shows depends on who asks.
+- **The server's instructions are set through a private attribute.** The engine's tell a model to call the tools
+  that are gone, and neither `mount_mcp` nor the MCP SDK has a public way to replace them (T14).
 - **A token without `jobs.run` is refused whole,** though our tools do not need the engine's permission:
   otherwise a sign-in that was asked for reading only could spend through `chatlpt_ask`.
 - **`mount_mcp` and `actor_of` are used although builder-core's public modules do not export them.** Its
