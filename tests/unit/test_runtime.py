@@ -30,7 +30,12 @@ def engine_settings(tmp_path: Path, **values: object) -> EngineSettings:
 
 async def test_build_engine_is_none_without_engine_settings() -> None:
     """No LPB_DISCOVERY_URL means no EngineSettings at all (builder-core D63 requires the URL), signer or not."""
-    built = await build_engine(None, apps=frozenset({"a"}), approved_hosts=frozenset(), clock=FixedClock())
+    built = await build_engine(
+        None,
+        apps=frozenset({"a"}),
+        approved_hosts=frozenset(),
+        clock=FixedClock(),
+    )
     assert built is None
 
 
@@ -194,6 +199,43 @@ async def test_the_picture_app_its_format_and_its_price_file_must_agree(tmp_path
         await app.stop()
 
 
+async def test_the_chat_price_file_must_price_the_model_the_chat_app_is_served_by(tmp_path: Path) -> None:
+    """D41: the price file and the chat app are two settings about one model. With discovery answered and
+    naming another model, the app refuses to start rather than charge one model's price for another's
+    replies; with discovery silent (no engine, or no answer yet) there is nothing to compare."""
+    from datetime import UTC, datetime
+
+    from chatlpt.adapters.pricing import FilePriceSource
+    from chatlpt.contracts import ModelInfo
+    from chatlpt.runtime import app as app_module
+
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        session_secret=SecretStr("s"),
+        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        tenant_id="grant-1",
+    )
+    priced = FilePriceSource(Path(settings.pricing_file)).table()
+
+    class Silent:
+        def model_from_discovery(self, app: str) -> ModelInfo | None:
+            return None
+
+    class OtherModel:
+        def model_from_discovery(self, app: str) -> ModelInfo | None:
+            return ModelInfo(
+                app=app,
+                model_id="qwen2.5-7b-instruct",
+                max_model_len=16384,
+                observed_at=datetime(2026, 12, 15, tzinfo=UTC),
+            )
+
+    app_module._check_chat_model(settings, priced, None)  # discovery silent: nothing to compare
+    app_module._check_chat_model(settings, priced, Silent().model_from_discovery(settings.chat_app))
+    with pytest.raises(ValueError, match=r"prices qwen3.8-27b.*served by qwen2.5-7b-instruct"):
+        app_module._check_chat_model(settings, priced, OtherModel().model_from_discovery(settings.chat_app))
+
+
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:
     from chatlpt.adapters.engine import StreamingEngineChat
 
@@ -236,14 +278,18 @@ async def test_a_failure_while_building_closes_what_was_opened(
         return result
 
     monkeypatch.setattr(SqlStore, "close", recording_close)
+
+    def no_images_dir(root: Path) -> None:  # fails after the store and the engine are open
+        raise InvalidRequest("images directory")
+
     monkeypatch.setattr(app_module, "build_engine", recording_build)
+    monkeypatch.setattr(app_module, "LocalImageFiles", no_images_dir)
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
         session_secret=SecretStr("s"),
-        pricing_file=str(tmp_path / "missing.json"),  # fails after the store and the engine are open
         tenant_id="grant-1",
     )
-    with pytest.raises(InvalidRequest, match="pricing file"):
+    with pytest.raises(InvalidRequest, match="images directory"):
         await Application.from_settings(
             settings, engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY)
         )

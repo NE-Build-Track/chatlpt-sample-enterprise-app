@@ -9,15 +9,15 @@
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](web/tsconfig.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml)
 [![livepeer-builder streaming branch](https://img.shields.io/badge/livepeer--builder-m3%20stream--support%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
-[![Model](https://img.shields.io/badge/model-Qwen2.5--7B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
+[![Model](https://img.shields.io/badge/model-Qwen3.8--27B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
 [![Status](https://img.shields.io/badge/status-alpha%20%C2%B7%20streaming%20%2B%20images%20live-orange)](docs/PLANS.md)
 [![Agent-first](https://img.shields.io/badge/built-agent--first-8A2BE2)](docs/references/harness-engineering.md)
 
 A ChatGPT-style chat application that runs its model on the **Livepeer network** through the
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine, pays
 orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and shows two
-numbers under every reply: what the network actually charged (**wholesale**) and what the same
-tokens would cost at the model vendor's list price (**retail**).
+numbers under every reply: what the network actually charged (**wholesale**) and what the customer
+pays (**retail**).
 
 It is a **sample enterprise application**: a reference for embedding the engine in a Python backend,
 and a reference for building such an app agent-first, where the repository is the system of record.
@@ -54,14 +54,14 @@ and plans checked in as artifacts.
 ## What it does
 
 - Sign up with email and password; sign in with Google or GitHub when configured.
-- Chat with Qwen2.5-7B (the network app `chat`, D36), served by vLLM on an approved Livepeer
-  orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a reply hits
-  the output limit. With a model that can think: a collapsible **Thinking** block and a per-conversation
-  thinking level (D35).
+- Chat with Qwen3.8-27B (the network app `blueclaw/chat/qwen3.8-27b`, D40), served by vLLM on an approved
+  Livepeer orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a
+  reply hits the output limit. With a model that can think: a collapsible **Thinking** block and a
+  per-conversation thinking level (D35).
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
-  engine, keeps the file, and the model captions the result. Each image shows its retail price (fal's
-  list price per megapixel) and the network cost.
+  engine, keeps the file, and the model captions the result. Each image shows its retail price
+  (one flat price per picture, $0.005, D41) and the network cost.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
   Qwen list prices; **wholesale** cost from the engine once Batteries reports it.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
@@ -80,7 +80,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
-| One approved orchestrator, `ai1`, runs the chat app today | D8, D36 |
+| One approved orchestrator runs the chat app today | D8, D40 |
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
 | SQLite for the app and the embedded engine | D11 |
 | The context window is read from the model (`max_model_len`), not configured | D14 |

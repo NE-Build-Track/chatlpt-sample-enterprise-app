@@ -7,12 +7,12 @@ Status: accepted by the owner on 2026-10-19. Decisions are numbered in
 
 An enterprise that wants to give its people a ChatGPT-like assistant while paying the Livepeer
 network wholesale for inference, and that needs to know, per user, what the network charged
-(wholesale) and what the same usage would have cost at a model vendor's list price (retail).
+(wholesale) and what that person was charged (retail).
 
 ## Motivation
 
-Public chat products hide two numbers: what the provider paid for the compute and what the tokens
-would cost at list price. ChatLPT shows both next to every reply. It is the reference application
+Public chat products hide two numbers: what the provider paid for the compute and what each
+answer costs the customer. ChatLPT shows both next to every reply. It is the reference application
 for the livepeer-builder engine in embedded mode, and the reference for building such an app with
 coding agents.
 
@@ -35,8 +35,9 @@ coding agents.
 
 - Looks and behaves like ChatGPT: a conversation sidebar, a composer, Markdown replies with code
   blocks, a stop button, and a collapsible **Thinking** block when the model returns reasoning (D15).
-- One model at a time: the network app `chat` (Qwen2.5-7B, D36), served by vLLM on an approved orchestrator
-  (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner advertises.
+- One model at a time: the network app `blueclaw/chat/qwen3.8-27b` (Qwen3.8-27B, D40), served by vLLM on an
+  approved orchestrator (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner
+  advertises.
 - Replies stream token by token through the engine (D1).
 - A reply cut off at the output limit offers **Continue generating** (D24); the continuation is a new
   segment that renders attached to the reply. Each conversation has a **thinking level**, off to high.
@@ -53,7 +54,7 @@ coding agents.
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
   to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
-  prompt, size, retail (fal's list price per megapixel) and network cost. No image button.
+  prompt, size, retail (one flat price per picture, D41) and network cost. No image button.
 
 - **Voice chat** (plan 09, D32): **Start voice chat** above the composer opens a spoken conversation
   with the network's voice agent (`live/voice-agent`: speech recognition, a language model and speech,
@@ -71,7 +72,7 @@ Every assistant message records, and the UI shows:
 | Field | Source | Book |
 | --- | --- | --- |
 | Prompt, completion and reasoning tokens | the runner's `usage` in the final chunk | both |
-| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices (D3, D4) | retail |
+| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices (D4) | retail |
 | **Wholesale** (network) cost in USD | read from the engine for the job whenever shown, `pending` until it arrives (D3, D29) | wholesale |
 
 - The price table lives in the repository with its source URL and the date observed
@@ -80,6 +81,8 @@ Every assistant message records, and the UI shows:
 - A conversation shows its running totals. **Usage** in the profile menu shows the user's totals for
   the month: replies, images, tokens, retail, and network delivered, failed and total.
 - Wholesale is never guessed from retail or the other way around.
+- Retail is what the customer pays from the price tables; keeping it above what the network asks is
+  the operator's job, not the app's (D38, superseded).
 
 ### Admin
 

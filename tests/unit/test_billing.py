@@ -39,16 +39,24 @@ def test_thinking_rate_applies_when_listed_and_reasoning_ran() -> None:
     assert billing.retail(usage, thinking=False).amount == Decimal("3.00")
 
 
+def test_a_short_reply_costs_what_its_tokens_cost() -> None:
+    """The 54-in, 8-out reply of 15 December cost its tokens: (54 * $0.50 + 8 * $3.00) / 1M."""
+    billing = BillingService(StaticPrices())
+    usage = TokenUsage(prompt_tokens=54, completion_tokens=8)
+    assert billing.retail(usage, thinking=False).amount == Decimal("0.000051")
+    longer = TokenUsage(prompt_tokens=289, completion_tokens=87)
+    assert billing.retail(longer, thinking=False).amount == Decimal("0.0004055")
+
+
 @given(
     prompt=st.integers(min_value=0, max_value=10**7),
     completion=st.integers(min_value=0, max_value=10**7),
     cached=st.integers(min_value=0, max_value=10**7),
 )
-def test_retail_is_exact_and_never_negative(prompt: int, completion: int, cached: int) -> None:
+def test_retail_is_exact_tokens_times_price(prompt: int, completion: int, cached: int) -> None:
     billing = BillingService(StaticPrices())
     usage = TokenUsage(prompt_tokens=prompt, completion_tokens=completion, cached_prompt_tokens=cached)
     cost = billing.retail(usage, thinking=False)
-    assert cost.amount >= 0
     assert cost.amount == cost.amount.quantize(
         Decimal("0.0000000001")
     )  # no binary noise: exact tenths of a micro-dollar

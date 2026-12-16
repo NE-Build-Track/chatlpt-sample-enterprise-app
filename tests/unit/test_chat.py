@@ -31,9 +31,8 @@ async def test_reply_writes_both_books_and_titles_the_conversation(
     final = events[-1].message
     assert final is not None and final.content == "Hello from the network." and final.state == "complete"
     assert final.usage == TokenUsage(prompt_tokens=12, completion_tokens=6)
-    assert final.retail == Money(
-        amount=Decimal(12) * Decimal("0.50") / 10**6 + Decimal(6) * Decimal("3.00") / 10**6
-    )
+    # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
+    assert final.retail == Money(amount=Decimal("0.000024"))
     assert final.wholesale == WholesaleCost(status="pending", orchestrator_url="https://orch.test:8935")
     assert final.job_id == backend.job_ids[0] and final.orchestrator_url == "https://orch.test:8935"
     stored = await store.get_message(final.id)
@@ -75,6 +74,37 @@ async def test_network_cost_is_read_from_the_engine_every_time(
     assert totals.retail.amount > 0 and totals.replies == 1  # retail still comes from the ledger
     backend.unknown.add(job_id)  # the engine's database was reset
     assert (await shown()).status == "unknown"  # never shown as $0
+
+
+async def test_a_reply_the_network_charged_more_than_the_customer_was_charged_is_warned_about_once(
+    application: Application,
+    store: MemoryStore,
+    backend: ScriptedBackend,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D41: keeping retail above wholesale is the operator's job; this says when a reply broke it. Chat is
+    sold per token, so the comparison can only be made once the engine reports the cost."""
+    user = await application.auth.signup(NewUser(email="dear@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+    message = events[-1].message
+    assert message is not None and message.job_id is not None and message.retail is not None
+
+    backend.costs[message.job_id] = WholesaleCost(
+        status="delivered", amount=Money(amount=message.retail.amount * 2)
+    )
+
+    async def shown() -> WholesaleCost:
+        (cost,) = await application.network.with_costs(user.id, [message])
+        assert cost.wholesale is not None
+        return cost.wholesale
+
+    with caplog.at_level("WARNING"):
+        await shown()
+        await shown()  # read again: the warning is once per job
+    warnings = [r for r in caplog.records if getattr(r, "event", None) == "billing.reply_above_retail"]
+    assert len(warnings) == 1
+    assert warnings[0].job_id == str(message.job_id)
 
 
 async def test_a_failed_paid_reply_keeps_its_job_and_its_network_cost_counts(

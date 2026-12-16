@@ -15,6 +15,8 @@ from chatlpt.testing import FixedClock
 APP = "blueclaw/chat/qwen3.8-27b"
 META = json.dumps({"blueclaw": 1, "model_id": "Qwen3.8-27B", "max_context": 131072})
 SMALLER = json.dumps({"model_id": "Qwen3.8-27B", "max_context": 40960})
+APPS = frozenset({APP})
+PRICE = PriceInfo(price=Decimal("88332104813"), price_usd=Decimal("0.00012"), currency="wei", unit="fixed")
 
 
 def chat(
@@ -27,7 +29,7 @@ def chat(
         url=f"{orchestrator}/apps/runner/app",
         orchestrator_url=orchestrator if address is None else None,
         metadata=metadata,
-    )
+    ).model_copy(update={"price_info": PRICE})
 
 
 class Listed:
@@ -41,7 +43,7 @@ class Listed:
 
 
 def filtered(inner: Listed, hosts: frozenset[str]) -> FilteredDiscovery:
-    return FilteredDiscovery(inner, apps=frozenset({APP}), hosts=hosts, clock=FixedClock())
+    return FilteredDiscovery(inner, apps=APPS, hosts=hosts, clock=FixedClock())
 
 
 async def test_filter_keeps_only_the_chat_app_on_approved_hosts_and_remembers_metadata() -> None:
@@ -111,26 +113,65 @@ async def test_a_runner_is_approved_by_the_host_the_engine_calls() -> None:
     ]
 
 
-async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
-    """D33: the advertised price decides. The Qwen 3.8 runner's metadata says tokens, and it bills seconds."""
-
-    def priced(host: str, unit: str | None) -> Runner:
-        info = PriceInfo(price=Decimal("1"), currency="wei", unit=unit)
-        says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
-        return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
-
-    inner = Listed(
-        priced("by-token.example", "tokens"),
-        priced("by-million.example", "1M_Tokens"),
-        priced("by-second.example", "seconds"),
-        priced("by-request.example", "fixed"),
+def priced(host: str, usd: str | None, unit: str | None = "fixed", *, wei: str | None = "1") -> Runner:
+    says_tokens = json.dumps({"unit": "tokens", "model_id": host, "max_context": 8192})
+    info = PriceInfo(
+        price=None if wei is None else Decimal(wei),
+        price_usd=None if usd is None else Decimal(usd),
+        currency="wei",
+        unit=unit,
     )
-    discovery = filtered(inner, frozenset())
-    kept = [r.url.split("/")[2] for r in await discovery.fetch()]
-    assert kept == ["by-second.example", "by-request.example"]
-    inner.runners = inner.runners[:2]
-    fresh = filtered(inner, frozenset())
+    return chat(f"https://{host}", says_tokens).model_copy(update={"price_info": info})
+
+
+async def test_a_runner_priced_per_token_never_reaches_the_engine() -> None:
+    """D33: the advertised price decides, not the metadata, which says tokens for each of these."""
+    by_token = (
+        priced("by-token.example", "0.00000001", "tokens"),
+        priced("by-million.example", "0", "1M_Tokens"),
+    )
+    discovery = filtered(Listed(*by_token, priced("by-request.example", "0.00012")), frozenset())
+    runners = await discovery.fetch()
+    assert [r.url.split("/")[2] for r in runners] == ["by-request.example"]
+    fresh = filtered(Listed(*by_token), frozenset())
     assert await fresh.fetch() == () and fresh.model_from_discovery(APP) is None
+
+
+async def test_a_runner_the_engine_never_pays_is_kept() -> None:
+    free = priced("free.example", None, wei="0")
+    unpriced = priced("unpriced.example", None, None, wei=None)  # an off-chain node
+    none = chat("https://none.example").model_copy(update={"price_info": None})
+    discovery = filtered(Listed(free, unpriced, none), frozenset())
+    runners = await discovery.fetch()
+    assert sorted(r.url.split("/")[2] for r in runners) == [
+        "free.example",
+        "none.example",
+        "unpriced.example",
+    ]
+
+
+async def test_a_runner_that_costs_more_than_we_charge_is_warned_about_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D41: keeping retail above wholesale is the operator's job; this says when a kept runner broke it.
+    The runner is kept either way — the filter no longer drops runners over price."""
+    dear = priced("dear.example", "0.02")
+    cheap = priced("cheap.example", "0.001")
+    discovery = FilteredDiscovery(
+        Listed(dear, cheap), apps=APPS, hosts=frozenset(), clock=FixedClock(), retail={APP: Decimal("0.005")}
+    )
+    for _ in range(2):  # discovery polls every few seconds
+        await discovery.fetch()
+    warnings = [r for r in caplog.records if getattr(r, "event", None) == "discovery.runner_above_retail"]
+    assert len(warnings) == 1
+    assert warnings[0].url == "https://dear.example/apps/runner/app"
+    assert warnings[0].price_usd == "0.02" and warnings[0].retail_usd == "0.005"
+
+
+async def test_nothing_is_warned_without_a_retail_to_compare_against() -> None:
+    discovery = filtered(Listed(priced("dear.example", "0.02")), frozenset())
+    runners = await discovery.fetch()  # no retail given: the runner is kept, and nothing is logged
+    assert [r.url.split("/")[2] for r in runners] == ["dear.example"]
 
 
 async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
@@ -150,6 +191,20 @@ async def test_the_runner_standards_envelope_names_the_model_and_its_window() ->
     silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
     await silent.fetch()
     assert silent.model_from_discovery(APP) is None
+
+
+async def test_the_standards_earlier_envelope_names_the_model_beside_its_limits() -> None:
+    """``inference_contract`` 1, as the Qwen3.8 runner on open-pool advertised it on 15 December 2026."""
+    envelope = {
+        "inference_contract": 1,
+        "model_name": "qwen3.8-27b",
+        "endpoints": {"chat_completions": {"profile": "openai.chat.v1"}},
+        "limits": {"context_tokens": 262144},
+    }
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    await discovery.fetch()
+    model = discovery.model_from_discovery(APP)
+    assert model is not None and (model.model_id, model.max_model_len) == ("qwen3.8-27b", 262144)
 
 
 async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:
@@ -175,13 +230,13 @@ async def test_the_engines_own_reader_feeds_the_filter() -> None:
         url="https://hky.eliteencoder.net:8936/apps/runner_mcm5lute/app",
         orchestrator_url="https://hky.eliteencoder.net:8936",
         metadata=META,
-    )
+    ).model_copy(update={"price_info": PRICE})
     other_origin = runner(
         APP,
         url="https://ai1.eliteencoder.net:8936/apps/qwen/app",
         orchestrator_url="https://ai1.eliteencoder.net",  # the entry's address: no port, another origin
         metadata=SMALLER,
-    )
+    ).model_copy(update={"price_info": PRICE})
     claimed = runner(
         APP, url="https://evil.example:8935/app", orchestrator_url="https://hky.eliteencoder.net:8936"
     )
@@ -190,9 +245,7 @@ async def test_the_engines_own_reader_feeds_the_filter() -> None:
 
     def decorate(parts: EngineParts) -> EngineParts:
         hosts = frozenset({"hky.eliteencoder.net", "ai1.eliteencoder.net"})
-        filters.append(
-            FilteredDiscovery(parts.discovery_source, apps=frozenset({APP}), hosts=hosts, clock=FixedClock())
-        )
+        filters.append(FilteredDiscovery(parts.discovery_source, apps=APPS, hosts=hosts, clock=FixedClock()))
         return dataclasses.replace(parts, discovery_source=filters[0])
 
     async with make_engine(runners=(same, other_origin, claimed, elsewhere), decorate=decorate) as engine:
@@ -207,6 +260,6 @@ async def test_a_failing_default_source_fails_the_fetch() -> None:
         async def fetch(self) -> tuple[Runner, ...]:
             raise ConnectionError("signer down")
 
-    discovery = FilteredDiscovery(Down(), apps=frozenset({APP}), hosts=frozenset(), clock=FixedClock())
+    discovery = FilteredDiscovery(Down(), apps=APPS, hosts=frozenset(), clock=FixedClock())
     with pytest.raises(ConnectionError):  # the engine keeps its last good snapshot and reports the error
         await discovery.fetch()

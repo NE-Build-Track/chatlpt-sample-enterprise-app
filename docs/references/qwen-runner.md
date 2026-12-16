@@ -1,6 +1,6 @@
 # The `blueclaw/chat/qwen3.8-27b` runner
 
-> ChatLPT's default chat app until 2026-12-15 (D36). No runner offered it that day.
+> ChatLPT's default chat app (D40). Between D36 and D40, both on 2026-12-15, the default was `chat`.
 
 Observed through the engine on 2026-10-14, 2026-10-17 and 2026-10-19 (builder-core evidence and the
 studio's `runner-schemas/blueclaw_chat_qwen3.8-27b.openapi.json`). Re-verify on first paid call.
@@ -31,6 +31,11 @@ studio's `runner-schemas/blueclaw_chat_qwen3.8-27b.openapi.json`). Re-verify on 
   `thinking_token_budget` are accepted for the thinking level.
 - **Reasoning:** with `chat_template_kwargs.enable_thinking: true` the reply carries `message.reasoning`, but
   `usage.completion_tokens_details` was absent, so reasoning tokens are counted inside `completion_tokens`.
+- **2026-12-15, `open-pool`:** $0.0000138889 per second, four replies at a time, 262144 tokens of context, and a
+  certificate the system trust store accepts. Its metadata is the runner standard's earlier form
+  (`inference_contract` 1: `model_name`, `limits.context_tokens`) and says nothing of reasoning. Thinking on and
+  off, the image tool, usage and continuation all worked in five paid replies
+  ([evidence](evidence/2026-12-15-qwen38-chat.md)). The first 10 seconds are paid at once, then about every 5.
 - **Cost arrives in rounds.** A 5.7 s reply produced two usage rows ($0.000111 + $0.000056); the engine's cost
   for a job can therefore grow after its first observation, and its status is `none` for about 16 s after the
   job ends. See [evidence](evidence/2026-10-19-first-paid-replies.md).

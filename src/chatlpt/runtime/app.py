@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from decimal import Decimal
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.adapters.pricing_voice import FileVoicePriceSource
 from chatlpt.config import Settings
-from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, PriceTable
+from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, ModelInfo, PriceTable
 from chatlpt.protocols import (
     AppStore,
     ChatBackend,
@@ -81,6 +82,29 @@ def _check_picture_app(settings: Settings, priced: ImagePriceTable) -> None:
         )
 
 
+def _check_chat_model(settings: Settings, priced: PriceTable, discovered: ModelInfo | None) -> None:
+    """The chat price file prices one model; the chat app must be served by that model. A price file left
+    at the old default while CHATLPT_CHAT_APP names another model would charge one model's price for
+    another's replies. With no runner discovered yet (no engine, or discovery not answered) there is
+    nothing to compare, so only a mismatch with a discovered model is refused (D41)."""
+    if discovered is None or discovered.model_id.lower() == priced.model.lower():
+        return
+    raise ValueError(
+        f"the chat price file {settings.pricing_file} prices {priced.model}, but the chat app "
+        f"{settings.chat_app} is served by {discovered.model_id}: set CHATLPT_PRICING_FILE for the model "
+        "the runner advertises, or CHATLPT_CHAT_APP for the priced one"
+    )
+
+
+def _retail_per_request(settings: Settings, image_priced: ImagePriceTable) -> dict[str, Decimal]:
+    """What one request of each app's work is sold for, for the apps discovery can judge (D41): a picture
+    is one price whatever its size. Chat is sold per token, so its retail depends on the reply and is
+    left out; the warning for a chat runner comes from the sale itself instead."""
+    if not settings.tools_enabled:
+        return {}
+    return {settings.image_app: image_priced.price_per_unit}
+
+
 class Application:
     def __init__(
         self,
@@ -94,6 +118,7 @@ class Application:
         oauth: dict[str, OAuthProvider],
         engine: ActorApi | None = None,
         metadata: ModelMetadataSource | None = None,
+        chat_model_source: ModelMetadataSource | None = None,
         image_backend: ImageBackend | None = None,
         image_files: ImageFiles | None = None,
         image_prices: ImagePriceSource | None = None,
@@ -106,6 +131,8 @@ class Application:
         self.clock = clock
         self.oauth = oauth
         self._engine = engine
+        # the chat price file is checked against it once discovery answers (D41)
+        self._chat_model_source = chat_model_source
         params = ChatParams(
             system_prompt=settings.system_prompt,
             temperature=settings.temperature,
@@ -199,11 +226,13 @@ class Application:
         clock = SystemClock()
         store = await SqlStore.connect(settings.database_url, migrate=settings.auto_migrate)
         opened.push_async_callback(store.close)
-        apps = frozenset(
-            {settings.chat_app}
-            | ({settings.image_app} if settings.tools_enabled else set())
-            | ({settings.voice_app} if settings.voice_enabled else set())
-        )
+        prices = FilePriceSource(Path(settings.pricing_file))
+        voice_prices = FileVoicePriceSource(Path(settings.voice_pricing_file))
+        apps: frozenset[str] = frozenset({settings.chat_app})
+        if settings.tools_enabled:
+            apps = apps | frozenset({settings.image_app})
+        if settings.voice_enabled:
+            apps = apps | frozenset({settings.voice_app})
         if engine_settings is not None and settings.tenant_id is None:
             # D31: every paid call is a user's, allotted from the tenant's grant; with no tenant nothing pays
             _LOG.warning(
@@ -212,13 +241,18 @@ class Application:
             )
             engine_settings = None
         built = await build_engine(
-            engine_settings, apps=apps, approved_hosts=settings.approved_orchestrator_hosts, clock=clock
+            engine_settings,
+            apps=apps,
+            approved_hosts=settings.approved_orchestrator_hosts,
+            clock=clock,
+            retail=_retail_per_request(settings, image_prices.table()),
         )
         if built is not None:
             opened.push_async_callback(built[0].stop)
         backend: ChatBackend | None = None
         engine: ActorApi | None = None
         metadata: ModelMetadataSource | None = None
+        chat_model_source: ModelMetadataSource | None = None
         image_backend: ImageBackend | None = None
         voice_backend: VoiceBackend | None = None
         if built is not None and settings.tenant_id is not None:  # no tenant, no engine (above)
@@ -228,6 +262,8 @@ class Application:
             from chatlpt.adapters.engine_voice import EngineVoice
 
             built_engine, metadata = built
+            # the chat price file is checked against it once discovery answers (D41)
+            chat_model_source = metadata
             engine = built_engine
             actors = EngineActors(
                 built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
@@ -256,20 +292,29 @@ class Application:
             backend=backend,
             clock=clock,
             hasher=Argon2Hasher(),
-            prices=FilePriceSource(Path(settings.pricing_file)),
+            prices=prices,
             oauth=oauth,
             engine=engine,
             metadata=metadata,
+            chat_model_source=chat_model_source,
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
             image_prices=image_prices,
             voice_backend=voice_backend,
-            voice_prices=FileVoicePriceSource(Path(settings.voice_pricing_file)),
+            voice_prices=voice_prices,
         )
 
     async def start(self) -> None:
         if self._engine is not None:
+            # discovery's first answer is in, so the price file can be checked (D41)
             await self._engine.start()
+        _check_chat_model(
+            self.settings,
+            self._prices.table(),
+            self._chat_model_source.model_from_discovery(self.settings.chat_app)
+            if self._chat_model_source is not None
+            else None,
+        )
         try:
             await self.voice.reconcile()  # calls a previous process left: closed and ended as abandoned
         except Exception:

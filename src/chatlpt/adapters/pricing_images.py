@@ -1,4 +1,4 @@
-"""The image price table (per megapixel), loaded from a JSON file with provenance (D25)."""
+"""The image price table (one flat price per picture, D41), loaded from a JSON file with provenance (D25)."""
 
 import json
 from pathlib import Path

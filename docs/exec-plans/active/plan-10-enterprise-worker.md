@@ -107,3 +107,12 @@ charged less than it cost: with the 54 prompt tokens of the paid test, one under
 and below its cost: $0.005 against $0.02, or $0.04 when the runner refuses the first request (T13). One picture asked for in a paid chat
 worked on the default apps, for $0.0204 in all
 ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#a-picture-asked-for-in-chat)).
+
+2026-12-15 — **A customer always pays more than the network asks** (D38, the owner's instruction). A picture is $0.05, a
+text reply at least $0.0003, and a runner priced too close to either is not used. This replaces the last sentence of
+the per-token entry above and the picture price of the one before.
+
+2026-12-15 — **D38 superseded the same day** (#20). Retail is pure tokens × model price with no minimum; pictures
+are fal's list price; the discovery filter no longer drops runners over price. Keeping retail above wholesale is
+the operator's job, not enforced by the app. This entry's picture price ($0.05) and minimum ($0.0003) are gone, and
+the filter's price-coverage check with them.

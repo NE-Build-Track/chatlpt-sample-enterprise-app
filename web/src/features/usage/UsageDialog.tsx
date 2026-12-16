@@ -2,7 +2,7 @@ import { useMyUsage } from "@/api/conversations";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMoney, formatTokens, networkSpent } from "./format";
 
-// This month's usage: retail at list price vs. what the Livepeer network charged (D29).
+// This month's usage: retail, what the customer pays, vs. what the Livepeer network charged (D29).
 export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const usage = useMyUsage();
   const t = usage.data;
@@ -11,7 +11,7 @@ export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         ["Replies", String(t.replies)],
         ["Images", String(t.images)],
         ["Tokens in / out", `${formatTokens(t.prompt_tokens)} / ${formatTokens(t.completion_tokens)}`],
-        ["Retail (list price)", formatMoney(t.retail)],
+        ["Retail", formatMoney(t.retail)],
         ["Network, delivered", formatMoney(t.wholesale)],
         ["Network, failed after payment", formatMoney(t.wholesale_failed)],
         ["Network, total", formatMoney(networkSpent(t))],
@@ -22,7 +22,7 @@ export function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Usage this month</DialogTitle>
-          <DialogDescription>Retail is your tokens at the model vendor's list price. Network is what the Livepeer network charged.</DialogDescription>
+          <DialogDescription>Retail is what you pay. Network is what the Livepeer network charged.</DialogDescription>
         </DialogHeader>
         {!t ? (
           <p className="text-sm text-muted-foreground">{usage.isError ? "Usage is unavailable right now." : "Loading…"}</p>
