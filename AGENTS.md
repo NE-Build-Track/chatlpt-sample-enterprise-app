@@ -31,6 +31,7 @@ record, invariants are tests, and plans are artifacts (the harness-engineering a
 | The engine, the runner, the orchestrators, the prices | [docs/references/index.md](docs/references/index.md) |
 | Operating, configuring, backing up | [docs/RELIABILITY.md](docs/RELIABILITY.md) |
 | Secrets, credentials, trust boundaries | [docs/SECURITY.md](docs/SECURITY.md) |
+| Signing people in with their company's own accounts | [docs/guides/enterprise-sign-in.md](docs/guides/enterprise-sign-in.md) |
 | The UI: stack, look and feel, conventions | [docs/FRONTEND.md](docs/FRONTEND.md) and [docs/DESIGN.md](docs/DESIGN.md) |
 | How healthy each area is | [docs/QUALITY_SCORE.md](docs/QUALITY_SCORE.md) |
 | Generated schema and API documents | [docs/generated/](docs/generated/) (generated; do not edit) |

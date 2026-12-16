@@ -22,7 +22,7 @@ flowchart TB
     Signer["node remote signer"]
     Bat["Clearinghouse Batteries"]
     Orch["Orchestrators running the app chat"]
-    IdP["Google (OIDC) / GitHub (OAuth 2.0)"]
+    IdP["Google (OIDC) / GitHub (OAuth 2.0) / the company's issuer (OIDC)"]
     Browser -->|"session cookie"| HTTP --> RT --> SVC --> PROV
     AD -.implements.-> PROV
     ST -.implements.-> PROV
@@ -66,7 +66,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 | `livepeer_builder` | `adapters/engine*.py`, `adapters/discovery.py`, `runtime/` (the composition root), `http/mcp.py` (mounts its MCP endpoint) |
 | `mcp`, `mcp_types` | `http/mcp.py` |
 | `livepeer_gateway` | nowhere: the engine owns the SDK; discovery decorates the engine's source |
-| `authlib` | `adapters/oauth.py` |
+| `authlib`, `joserfc` | `adapters/oauth.py` |
 | `httpx` | `adapters/images.py` |
 | `httpx2` | `adapters/oauth.py` (the client `authlib` uses) |
 | `argon2` | `adapters/passwords.py` |
@@ -77,7 +77,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 
 | Domain | Service | Spec |
 | --- | --- | --- |
-| Identity | `services/auth.py`, `adapters/oauth.py`, `adapters/passwords.py` | [chatlpt.md#accounts](docs/product-specs/chatlpt.md#accounts) |
+| Identity | `services/auth.py`, `services/company.py`, `services/links.py`, `adapters/oauth.py`, `adapters/passwords.py`, `runtime/company.py` | [chatlpt.md#accounts](docs/product-specs/chatlpt.md#accounts), [enterprise sign-in](docs/guides/enterprise-sign-in.md) |
 | Conversations | `services/conversations.py` | [chatlpt.md#chat](docs/product-specs/chatlpt.md#chat) |
 | Chat (a reply) | `services/chat.py`, `adapters/engine.py` | [chatlpt.md#chat](docs/product-specs/chatlpt.md#chat), [streaming](docs/design-docs/streaming-through-the-engine.md) |
 | Context window | `services/context.py` | [decisions D14](docs/design-docs/decisions.md) |
@@ -147,6 +147,20 @@ Plan 12, D44. The one job ChatLPT runs in the engine's async mode.
    restart or with two settlers. A job that gave nothing ends the row without a ledger row.
 5. The Jobs pages read one list over `messages`, `images`, `background_pictures`, `voice_calls` and, for chats since
    deleted, `usage_records` (`store/jobs.py`). The contracts they answer with have no field for the network's cost.
+
+## A company sign-in, end to end
+
+Plan 13, D43. `CHATLPT_SIGN_IN` is `company` or `both`; the issuer is the engine's (`LPB_JWT_*`).
+
+1. `GET /api/auth/company/start` (`http/routes_company.py`) checks `next`, and `adapters/oauth.py` builds the
+   issuer's authorization URL with PKCE and a nonce derived from the verifier. State, verifier and `next` go in
+   a signed cookie.
+2. The callback checks the cookie, trades the code, and checks the ID token: signature, issuer, audience,
+   times, nonce and, with `LPB_JWT_TENANT_CLAIM`, the tenant. Another tenant's person stops here.
+3. `services/company.py` finds the user by (issuer, subject) in `issuer_links`, the table MCP reads, or makes one
+   with a placeholder email. It never looks at an email.
+4. Each later request goes through `AuthService.current`, which refuses a user who has lost their way in. With
+   `company`, `AuthService` refuses sign-up, password, Google, GitHub and claims.
 
 ## A question from an MCP app, end to end
 

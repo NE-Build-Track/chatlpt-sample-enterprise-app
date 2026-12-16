@@ -5,7 +5,7 @@
 | Holder | Credential | Never reaches |
 | --- | --- | --- |
 | Browser | signed session cookie (HTTP-only, SameSite=Lax) | anything else |
-| App process | `CHATLPT_SESSION_SECRET`, OAuth client secrets (Google, GitHub, the company's issuer), `LPB_BATTERIES_TOKEN`, `LPB_SECRET_KEY` (which seals every user's payment key in the engine's store) | logs, responses, client bundles |
+| App process | `CHATLPT_SESSION_SECRET`, OAuth client secrets (Google, GitHub, the company's issuer), the issuer's ID tokens (checked, then dropped), `LPB_BATTERIES_TOKEN`, `LPB_SECRET_KEY` (which seals every user's payment key in the engine's store) | logs, responses, client bundles |
 | MCP app (Claude Code, ChatGPT) | an access token from the company's issuer, for ChatLPT's MCP address only, at most an hour long (D39) | the website's API, logs |
 | App process (voice) | the voice runner's single-use client secret, minted per call (D32) | the browser, logs, the database |
 | Signer container | payer keystore + password, RPC URL, webhook token, Kafka credentials | the app |
@@ -18,9 +18,24 @@
   The identity comes from Google's userinfo endpoint (`email_verified` required) and GitHub's
   `/user/emails` (the verified primary), each called with the access token from the provider's token
   endpoint. No `id_token` is used, so there is no nonce. Every failure returns to `/login?error=…`.
+- Company sign-in (D43, [guide](guides/enterprise-sign-in.md)): the same round trip at the company's issuer
+  (`LPB_JWT_ISSUER`), with a `nonce` derived from the PKCE verifier. The proof is the ID token: its signature
+  by a key in the issuer's `jwks_uri` with an algorithm in `LPB_JWT_ALGORITHMS`, `iss`, `aud` and `azp`,
+  `exp` and `iat` within `LPB_JWT_LEEWAY_S`, `sub` and the nonce are all checked, and with
+  `LPB_JWT_TENANT_CLAIM` its tenant must be `CHATLPT_TENANT_ID`. The state cookie also names what the round
+  trip is for, so one begun on the Connect page cannot finish a sign-in.
 - Accounts (D26): a provider sign-in links only into a **verified** account. An unverified password
   account with the same email is kept only with its password, otherwise claimed (retired). Admin
-  rights come only from `chatlpt make-admin`, never from configuration or signup.
+  rights come only from `chatlpt make-admin`, never from configuration, signup or an issuer's roles.
+- Company accounts (D43): a person is the (issuer, subject) of the ID token, never an email, so an account
+  with the same address is neither taken nor in the way. The first sign-in makes an account whose email is a
+  placeholder no other way in can reach (`company+<id>@invalid`; sign-up refuses `.invalid`). With
+  `CHATLPT_SIGN_IN=company`, sign-up, password, Google, GitHub and claims are refused in `AuthService`, not
+  only hidden. A session is checked on each request against its user's way in: when company sign-in is
+  turned off, or moved to another issuer, an account it made is signed out, and where only company accounts
+  sign in, a user with no company account here is. A tenant claim added later is not checked against
+  sessions already open: change `CHATLPT_SESSION_SECRET` then. A link that is somebody's only way in is
+  neither moved to another user nor swapped. Signing out ends ChatLPT's session, not the issuer's.
 - Attempt limits (D26): login, signup and the claim prompt allow 5 a minute per email and 20 per
   client address, in memory. Behind a reverse proxy set `CHATLPT_TRUST_FORWARDED_FOR=true`, or every
   person shares the proxy's address.
@@ -40,7 +55,8 @@
   (issuer, subject), never from an email or a tool argument. The link is made by a signed-in person through a
   code exchange at the issuer with PKCE; the signed cookie names the user who began it, and only their session
   can finish it. The newest proof wins and logs `auth.issuer_linked`. Disconnecting, or disabling the user,
-  works at once on tokens already issued. Engine keys are not taken (`LPB_AUTH` must be `jwt` alone).
+  works at once on tokens already issued. Engine keys are not taken (`LPB_AUTH` must be `jwt` alone). With
+  `LPB_JWT_TENANT_CLAIM`, a token of another tenant is refused (403) before any user is looked up.
 - Structured logs redact values of keys matching `token|secret|password|key`
   (`tests/structure/test_logging.py`).
 - Secrets live in `deploy/secrets/` and `deploy/.env`, both git-ignored, mode 0600.

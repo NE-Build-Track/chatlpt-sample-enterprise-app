@@ -23,6 +23,7 @@ acceptance checks pass, in the same commit. Known shortcuts go to
 | [plan-10-enterprise-worker](exec-plans/active/plan-10-enterprise-worker.md) | ChatLPT pays through a clearinghouse someone else operates | in review |
 | [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; a paid run and ChatGPT remain |
 | [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built on fakes; the owner's review and a paid run remain |
+| [plan-13-company-sign-in](exec-plans/active/plan-13-company-sign-in.md) | Sign in with a company's own accounts, at any OpenID Connect issuer (ISS-33) | built and checked against the local Keycloak; the owner's review of D43 remains |
 
 Small changes do not need a plan; they need a test and a sentence in the commit.
 
