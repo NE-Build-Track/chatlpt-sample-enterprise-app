@@ -63,10 +63,12 @@ Each third-party package is confined to one module (enforced by `tests/structure
 
 | Package | Only in |
 | --- | --- |
-| `livepeer_builder` | `adapters/engine.py`, `adapters/engine_images.py`, `adapters/discovery.py`, `runtime/` (the composition root) |
+| `livepeer_builder` | `adapters/engine*.py`, `adapters/discovery.py`, `runtime/` (the composition root), `http/mcp.py` (mounts its MCP endpoint) |
+| `mcp`, `mcp_types` | `http/mcp.py` |
 | `livepeer_gateway` | nowhere: the engine owns the SDK; discovery decorates the engine's source |
 | `authlib` | `adapters/oauth.py` |
-| `httpx` | `adapters/oauth.py`, `adapters/images.py` |
+| `httpx` | `adapters/images.py` |
+| `httpx2` | `adapters/oauth.py` (the client `authlib` uses) |
 | `argon2` | `adapters/passwords.py` |
 | `sqlalchemy`, `alembic`, `aiosqlite` | `store/` |
 | `fastapi`, `starlette`, `itsdangerous` | `http/` |
@@ -81,6 +83,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 | Context window | `services/context.py` | [decisions D14](docs/design-docs/decisions.md) |
 | Billing (two books) | `services/billing.py`, `adapters/pricing.py` | [chatlpt.md#usage-and-cost](docs/product-specs/chatlpt.md#usage-and-cost) |
 | Images (model-driven) | `services/images.py`, `adapters/engine.py` (`EngineImages`), `adapters/images.py` | [decisions D25](docs/design-docs/decisions.md) |
+| MCP apps | `http/mcp.py`, `adapters/engine_auth.py`, `services/links.py` | [chatlpt.md#other-apps](docs/product-specs/chatlpt.md#other-apps) |
 | Admin | `services/admin.py` | [chatlpt.md#admin](docs/product-specs/chatlpt.md#admin) |
 
 ## The engine boundary
@@ -114,13 +117,30 @@ Each third-party package is confined to one module (enforced by `tests/structure
 5. On completion the assistant message is stored with the job id, token counts and the retail cost
    computed from the price table. A failed reply that was paid keeps its job id too. The engine is
    told the token counts through `report_usage`.
-6. Network cost is never stored. `services/network.py` reads it from the engine whenever a message,
-   an image or a total is shown: `costs.for_job` per job and `costs.summary` per user (D29).
+6. Network cost is never stored, and never sent to a user. `services/network.py` reads it from the engine:
+   `costs.summary` per user for the admin page and an admin's `chatlpt_usage`, and `costs.for_job` for each reply
+   of the last hour, every five minutes, to log a warning when one cost more than its price (D29, D41, D42).
+   What a user is sent has no field for it: `Message`, `GeneratedImage` and `UsageTotals` are retail, and
+   `BothBooks` is for admins.
 
 When the model answers with a `generate_image` tool call instead of text, the same pipeline branches:
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the
 engine, fetches the bytes from the runner's temporary URL onto the volume and writes the image's own
 ledger row, and a second model call with the tool result produces the caption as a separate message.
+
+## A question from an MCP app, end to end
+
+Plan 11, D39. `create_app` mounts the engine's MCP server (`mount_mcp`) when `CHATLPT_MCP_ENABLED` is set.
+
+1. The app finds the company's issuer at `/.well-known/oauth-protected-resource/mcp` and signs the person in there.
+2. Each request passes the engine's gate. Its token check is wrapped by `adapters/engine_auth.py`, which looks up
+   the token's (issuer, subject) in `issuer_links` and answers the website's actor for that user, with no
+   permission in the engine. `runtime/engine.py` installs the wrapper through the engine's `decorate` hook.
+3. `chatlpt_ask` (`http/mcp.py`) takes only the user's id from that actor and starts a normal reply with
+   `services/chat.py`, which pays with the user's own actor as on the website. It waits for the end and returns
+   the text, links to any pictures and what the user pays. If the app hangs up, the reply is finished and saved.
+4. The engine's own tools are taken off the server, because they show what the network charges. `chatlpt_usage`
+   answers a user from the retail book alone, and an admin from both.
 
 ## A voice call, end to end
 

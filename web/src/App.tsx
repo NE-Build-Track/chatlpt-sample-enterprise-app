@@ -6,6 +6,7 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { SignupPage } from "@/features/auth/SignupPage";
 import { ClaimPage } from "@/features/auth/ClaimPage";
 import { AdminPage } from "@/features/admin/AdminPage";
+import { ConnectPage } from "@/features/connect/ConnectPage";
 import { RequireUser } from "@/features/auth/RequireUser";
 
 export const router = createBrowserRouter([
@@ -23,6 +24,7 @@ export const router = createBrowserRouter([
       { index: true, element: <EmptyChat /> },
       { path: "c/:conversationId", element: <ChatPage /> },
       { path: "admin", element: <AdminPage /> },
+      { path: "connect", element: <ConnectPage /> },
     ],
   },
 ]);

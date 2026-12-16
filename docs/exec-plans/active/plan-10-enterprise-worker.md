@@ -83,6 +83,36 @@ Qwen4, and the owner's spoken call worked. A free quote and a start of ChatLPT b
 for each tenant worked, for $0.00024 in all ([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)),
 which finishes step 5.
 
+2026-12-15 — **The preview now runs builder-core `v0.3.0rc3` (`c180610`), the commit ChatLPT pins.** The
+clearinghouse (from `884004ad`) and the preview's own `engine` (from a 25 November build) were deployed with the
+deployments repo's Deploy workflow. Both databases went from revision 0016 to 0022, each after a Railway backup
+named "before v0.3.0rc3". The engine was stopped first: Railway migrates while the old version still serves, and
+0017 must not run beside an engine that syncs costs. It was away for two minutes; the clearinghouse was not.
+The migration set no row aside. Both tenants' grants, allocations and usage read the same to the last digit,
+`lpb payments check` passes for each and for the engine, and each key reads its own user's allocation (200) and
+not the other tenant's (404). One paid chat for tenant A has worked since
+([evidence](../../references/evidence/2026-12-14-enterprise-worker.md#after-the-clearinghouses-upgrade)). The
+signer is unchanged, so the voice renewal risk of step 1 stands.
+
+2026-12-15 — **The production clearinghouse now runs `v0.3.0rc3` too.** It went from a 25 November build to
+`c180610` (Deploy run 49498049764, Railway deployment `6d585837`, replacing `91e3b9c1`), after the backup "before v0.3.0rc3 (production clearinghouse, revision
+0016)", `2cb2f79c`. Its database went from 0016 to 0022 with the same rows; it held no usage or cost rows to
+set aside. It answered all 75 checks made during the rollout, and `lpb payments check` reads the same as before.
+Its one regular caller stopped on 4 December, so these checks, not live traffic, are the evidence.
+
+2026-12-15 — **The production `engine` followed, on the owner's go-ahead.** It is not a worker but a `both` engine
+on Batteries. It went from a 24 November build to `c180610` (Deploy run 49565931056, Railway deployment
+`782a7b71`, replacing `f23d95c7`), after the backup "before builder-core v0.3.0rc3", `d5ea8b89`. `v0.3.0rc3` refuses
+its old settings, so two were added first: `LPB_JWT_TENANT_ID` (`default`, the old default) and
+`LPB_BATTERIES_GRANTS_TOKEN`, a Railway reference to the existing `LPB_BATTERIES_OPERATOR_TOKEN`. The old engine
+was idle and was stopped first; the address was away for two minutes and a quarter. The database went from 0013
+to 0022 with every row kept (3,887 usage rows, 416 jobs, 25 access keys, 12 actors) and the same fees to the last
+digit. The access keys differ only in the name of one kind, `admin`, now `clearinghouse_admin`. `lpb payments check`
+passes for the signer, Batteries and its grants. No signed-in call and no paid job has been tried; its newest job is
+from 3 November. Its `/v1/admin/*` routes are gone (now `/v1/clearinghouse/*`), and `application_id` reads
+`tenant_id`. To roll back, restore that backup and roll Railway back to `f23d95c7`, which it still offers; the old build
+cannot run on the new database. ChatLPT uses neither production service.
+
 2026-12-15 — **Review fixes.** An `.env` that named the fal picture app and no price file would have charged
 the new default's price once compose stopped forcing the file. The picture app, its format and its price file
 are now checked against each other at the start. The page names no model while no runner offers the app. The

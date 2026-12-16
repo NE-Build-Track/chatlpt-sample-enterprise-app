@@ -1,7 +1,8 @@
 import { Link, NavLink, useNavigate, useParams } from "react-router";
 import { useState } from "react";
-import { BarChart3, History, LogOut, MoreHorizontal, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import { BarChart3, History, LogOut, MoreHorizontal, Pencil, Plug, Plus, Shield, Trash2 } from "lucide-react";
 import { useMe, useLogout } from "@/api/auth";
+import { useConnectStatus } from "@/api/connect";
 import { useConversations, useDeleteConversation, useRenameConversation } from "@/api/conversations";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -25,6 +26,7 @@ function groupLabel(iso: string): string {
 // ``onNavigate`` lets the mobile drawer close when the person picks a chat or starts a new one.
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
+  const connect = useConnectStatus();
   const logout = useLogout();
   const navigate = useNavigate();
   const { conversationId } = useParams();
@@ -125,6 +127,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <DropdownMenuItem onSelect={() => setClearOpen(true)}>
               <History className="size-4" /> Delete chats…
             </DropdownMenuItem>
+            {connect.data?.mcp_url && (
+              <DropdownMenuItem asChild>
+                <Link to="/connect" onClick={onNavigate}>
+                  <Plug className="size-4" /> Use in other apps
+                </Link>
+              </DropdownMenuItem>
+            )}
             {me.data?.is_admin && (
               <DropdownMenuItem asChild>
                 <Link to="/admin" onClick={onNavigate}>

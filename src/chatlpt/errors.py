@@ -61,6 +61,12 @@ class ChatUnavailable(AppError):
         self.retry_after_s = retry_after_s
 
 
+class IssuerUnavailable(AppError):
+    """The company's sign-in (the issuer of MCP's tokens) cannot be read (503, D39)."""
+
+    status_code = 503
+
+
 class TooManyAttempts(AppError):
     """Too many login, signup or claim attempts from this address or for this email (429, D26)."""
 

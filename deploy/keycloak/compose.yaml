@@ -1,0 +1,30 @@
+# A local company sign-in for ChatLPT's MCP endpoint (plan 11, D39): Keycloak with one test realm. Optional, an
+# override of ../compose.yaml, run from deploy/ so the paths below are relative to that folder:
+#   docker compose -f compose.yaml -f keycloak/compose.yaml up -d
+# Set DEMO_PASSWORD (alice's and bob's) and CHATLPT_ISSUER_CLIENT_SECRET in deploy/.env first.
+# docs/RELIABILITY.md#use-from-mcp-apps
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: [start-dev, --import-realm, --http-port=8190, --hostname=http://localhost:8190]
+    # ChatLPT's own network namespace: the issuer is http://localhost:8190 to the browser, to Claude Code
+    # (which sends a token request over http to localhost only) and to ChatLPT, and all three must agree.
+    network_mode: service:chatlpt
+    environment:
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?alice's and bob's password, in deploy/.env}
+      CHATLPT_ISSUER_CLIENT_SECRET: ${CHATLPT_ISSUER_CLIENT_SECRET:?a random value, in deploy/.env}
+    volumes:
+      - ./keycloak/realm-chatlpt.json:/opt/keycloak/data/import/realm-chatlpt.json:ro
+
+  chatlpt:
+    ports: ["127.0.0.1:8190:8190"]
+    environment:
+      CHATLPT_MCP_ENABLED: "true"
+      CHATLPT_ISSUER_CLIENT_ID: chatlpt
+      CHATLPT_ISSUER_CLIENT_SECRET: ${CHATLPT_ISSUER_CLIENT_SECRET:?a random value, in deploy/.env}
+      LPB_AUTH: jwt
+      LPB_JWT_ISSUER: http://localhost:8190/realms/chatlpt
+      LPB_JWT_ALLOW_HTTP: "true"  # a local Keycloak over http; never in a deployment
+      LPB_JWT_AUDIENCE: https://chatlpt.local/engine-rest  # the engine requires one; ChatLPT serves no engine REST
+      LPB_JWT_TENANT_ID: ${CHATLPT_TENANT_ID:?ChatLPT's grant id, from first-run.sh}
+      LPB_MCP_RESOURCE: http://localhost:3050/mcp

@@ -31,7 +31,6 @@ from chatlpt.contracts import (
     ToolSpec,
     UsageRecord,
     User,
-    WholesaleCost,
 )
 from chatlpt.errors import AppError, ChatUnavailable, InvalidRequest, NotFound, ReplyFailed
 from chatlpt.protocols import ChatBackend, Clock, ConversationStore, UsageLedger
@@ -427,12 +426,7 @@ class ChatService:
                 "continues": None if final.continues_message_id is None else str(final.continues_message_id),
             },
         )
-        if job_id is None:
-            return final
-        # Just finished, so the engine has not seen the usage yet. Shown, never stored (D29).
-        return final.model_copy(
-            update={"wholesale": WholesaleCost(status="pending", orchestrator_url=orchestrator_url)}
-        )
+        return final
 
     async def drain(self) -> None:
         """Wait for in-flight replies (shutdown)."""

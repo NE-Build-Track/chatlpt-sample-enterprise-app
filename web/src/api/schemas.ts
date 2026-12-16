@@ -26,15 +26,6 @@ export const TokenUsage = z.object({
 });
 export type TokenUsage = z.infer<typeof TokenUsage>;
 
-export const WholesaleCost = z.object({
-  status: z.enum(["none", "pending", "delivered", "failed_after_payment", "uncertain", "unknown"]),
-  amount: Money.nullable().optional(),
-  failed: Money.nullable().optional(), // delivered replies: what the attempts it failed over from cost
-  orchestrator_url: z.string().nullable().optional(),
-  updated_at: z.string().nullable().optional(),
-});
-export type WholesaleCost = z.infer<typeof WholesaleCost>;
-
 export const ToolCall = z.object({ id: z.string(), name: z.string(), arguments: z.record(z.string(), z.unknown()) });
 export type ToolCall = z.infer<typeof ToolCall>;
 
@@ -52,7 +43,6 @@ export const GeneratedImage = z.object({
   job_id: z.string().nullable().optional(),
   orchestrator_url: z.string().nullable().optional(),
   retail: Money.nullable().optional(),
-  wholesale: WholesaleCost.nullable().optional(),
   expired: z.boolean().default(false),
   created_at: z.string(),
 });
@@ -72,7 +62,6 @@ export const Message = z.object({
   orchestrator_url: z.string().nullable().optional(),
   usage: TokenUsage.nullable().optional(),
   retail: Money.nullable().optional(),
-  wholesale: WholesaleCost.nullable().optional(),
   finish_reason: z.string().nullable().optional(),
   continues_message_id: z.string().nullable().optional(),
   dropped_turns: z.number().nullable().optional(),
@@ -104,13 +93,18 @@ export const UsageTotals = z.object({
   completion_tokens: z.number(),
   reasoning_tokens: z.number(),
   retail: Money,
-  wholesale: Money, // delivered network spend (D29)
-  wholesale_pending: z.number(),
   images: z.number().default(0),
   voice_calls: z.number().default(0),
-  wholesale_failed: Money, // paid, with no usable result: failed after payment plus uncertain
 });
 export type UsageTotals = z.infer<typeof UsageTotals>;
+
+// For admins only: what the network charged beside what customers paid (D42).
+export const BothBooks = UsageTotals.extend({
+  wholesale: Money, // delivered network spend (D29)
+  wholesale_failed: Money, // paid, with no usable result: failed after payment plus uncertain
+  wholesale_pending: z.number(),
+});
+export type BothBooks = z.infer<typeof BothBooks>;
 
 export const ConversationOut = z.object({ conversation: Conversation, messages: z.array(Message), totals: UsageTotals });
 export type ConversationOut = z.infer<typeof ConversationOut>;
@@ -155,7 +149,7 @@ export const ReplyEvent = z.object({
 });
 export type ReplyEvent = z.infer<typeof ReplyEvent>;
 
-export const UserRow = z.object({ user: User, totals: UsageTotals.nullable() });
+export const UserRow = z.object({ user: User, totals: BothBooks.nullable() });
 export type UserRow = z.infer<typeof UserRow>;
 
 export const ApiError = z.object({ error: z.string(), type: z.string().optional() });
@@ -218,3 +212,10 @@ export type VoiceAvailability = z.infer<typeof VoiceAvailability>;
 
 export const VoiceStarted = z.object({ call: VoiceCall, socket_path: z.string() });
 export type VoiceStarted = z.infer<typeof VoiceStarted>;
+
+// ``mcp_url`` is null when this ChatLPT serves no MCP; ``account`` when no company account is connected.
+export const ConnectStatus = z.object({
+  mcp_url: z.string().nullable(),
+  account: z.object({ email: z.string().nullable() }).nullable(),
+});
+export type ConnectStatus = z.infer<typeof ConnectStatus>;

@@ -36,6 +36,18 @@ identities = Table(
     Index("ix_identities_user", "user_id"),
 )
 
+# A company account at the issuer of MCP's tokens (D39): one account to one user, at each issuer.
+issuer_links = Table(
+    "issuer_links",
+    metadata,
+    Column("issuer", String(255), primary_key=True),
+    Column("subject", String(200), primary_key=True),
+    Column("user_id", String(ID), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("email", String(320), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_issuer_links_user", "issuer", "user_id", unique=True),
+)
+
 conversations = Table(
     "conversations",
     metadata,

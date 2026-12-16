@@ -48,7 +48,7 @@ WholesaleStatus = Literal["none", "pending", "delivered", "failed_after_payment"
 
 
 class WholesaleCost(Contract):
-    """The network cost of one job, read from the engine each time it is shown, never stored (D29).
+    """The network cost of one job, read from the engine when it is needed, never stored (D29).
 
     ``none`` means no attempt was paid: a settled $0. ``pending`` means the engine has not seen the
     usage yet. The amount is present for ``none`` (zero), ``delivered``, ``failed_after_payment`` and
@@ -59,7 +59,6 @@ class WholesaleCost(Contract):
     status: WholesaleStatus
     amount: Money | None = None
     failed: Money | None = None
-    orchestrator_url: str | None = None
     updated_at: datetime | None = None
 
     @classmethod
@@ -114,9 +113,7 @@ class NetworkTotals(Contract):
 
 
 class UsageTotals(Contract):
-    """Retail from the app's ledger, network from the engine (D29). Pending jobs are counted, never
-    folded into a total. ``wholesale`` is delivered spend; ``wholesale_failed`` is paid work that
-    gave no usable result."""
+    """What was used and charged, from the app's ledger: the retail book alone, which a user may see."""
 
     user_id: UUID | None
     start: datetime
@@ -126,8 +123,15 @@ class UsageTotals(Contract):
     completion_tokens: int
     reasoning_tokens: int
     retail: Money
-    wholesale: Money
-    wholesale_pending: int
     images: int = 0
     voice_calls: int = 0
-    wholesale_failed: Money = Money(amount=Decimal(0), currency="USD")
+
+
+class BothBooks(UsageTotals):
+    """The retail totals with the network's beside them, from the engine: for admins only (D29, D42). Pending
+    jobs are counted, never folded into a total. ``wholesale`` is delivered spend; ``wholesale_failed`` is
+    paid work that gave no usable result."""
+
+    wholesale: Money
+    wholesale_failed: Money
+    wholesale_pending: int

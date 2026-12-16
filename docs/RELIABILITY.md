@@ -51,6 +51,41 @@ With a provider configured, the app refuses to start unless `CHATLPT_PUBLIC_BASE
 the login page with a reason (`?error=cancelled`, `expired`, `mismatch`, `provider_error`,
 `unverified_email`, `disabled`, `signup_closed`); the log line `auth.oauth_failed` has the detail.
 
+## Use from MCP apps
+
+ChatLPT serves MCP at `/mcp` for Claude Code, ChatGPT and other MCP apps (D39). It needs an OpenID Connect
+issuer that sends RFC 9068 access tokens (`at+jwt`) and gives a person **the same `sub` in every client**: the
+account is connected with ChatLPT's client and used with the MCP app's. Keycloak does both, and is the only one
+tried. Microsoft Entra ID does not: its `sub` differs for each application.
+
+| Setting | Value |
+| --- | --- |
+| `CHATLPT_MCP_ENABLED` | `true` |
+| `LPB_AUTH` | `jwt` alone |
+| `LPB_JWT_ISSUER` | the issuer, exactly as its tokens name it |
+| `LPB_JWT_AUDIENCE` | any value that is not the MCP address; the engine requires one for its own REST API, which ChatLPT does not serve |
+| `LPB_JWT_TENANT_ID` | the same as `CHATLPT_TENANT_ID` |
+| `LPB_MCP_RESOURCE` | `CHATLPT_PUBLIC_BASE_URL` + `/mcp`; the audience MCP tokens must carry |
+| `CHATLPT_ISSUER_CLIENT_ID`, `CHATLPT_ISSUER_CLIENT_SECRET` | ChatLPT's own client at the issuer |
+
+At the issuer, register two clients: ChatLPT's, confidential, with the callback the app logs at start
+(`mcp.redirect`, for example `https://chat.example.com/api/connect/callback`) and the scopes `openid email`; and
+one for the MCP app, whose tokens carry the MCP address as audience and the scopes `discover`, `jobs.run`,
+`jobs.read` and `costs.read`. With a setting missing or not matching, the app does not start and names it.
+
+Each person then opens **Use in other apps** in the profile menu, connects their company account, and gives the
+app the address shown there.
+
+To try it on one machine, `deploy/keycloak/` adds a local Keycloak with the test users `alice` and `bob`. Set
+`DEMO_PASSWORD` (theirs) and `CHATLPT_ISSUER_CLIENT_SECRET` in `deploy/.env`, then:
+
+```sh
+cd deploy
+docker compose -f compose.yaml -f keycloak/compose.yaml up -d
+claude mcp add --transport http --client-id claude-code --callback-port 33418 chatlpt http://localhost:3050/mcp
+claude mcp login chatlpt
+```
+
 ## Health
 
 - `GET /healthz`: the process is up.
@@ -86,7 +121,7 @@ The pin's migration head is still `0022`.
 | --- | --- |
 | No ready runner | "The model is not available right now." Retry later. |
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
-| Timeout after payment | The reply is marked uncertain; its network cost shows once the engine has it, and counts as failed network spend. |
+| Timeout after payment | The reply is marked uncertain and the user is not charged; what the network charged counts as failed network spend on the admin page. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
 | Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
 | Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |

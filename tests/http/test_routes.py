@@ -1,12 +1,16 @@
 """Routes: health, accounts, CSRF, conversations, the SSE reply, usage and admin."""
 
 import json
+from decimal import Decimal
+from uuid import UUID
 
 import httpx
+import pytest
 
+from chatlpt.contracts import Money, ReplyChunk, ToolCall, WholesaleCost
 from chatlpt.runtime import Application
-from chatlpt.testing import ScriptedBackend
-from tests.http.conftest import signup
+from chatlpt.testing import MemoryStore, ScriptedBackend
+from tests.http.conftest import drawing, signup
 
 
 async def test_health_without_engine_is_honest(client: httpx.AsyncClient) -> None:
@@ -53,7 +57,6 @@ async def test_conversation_lifecycle_and_sse_reply(
     assert [e["type"] for e in events] == ["start", "content", "done"]
     # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
     assert events[-1]["message"]["retail"]["amount"] == "0.000024"
-    assert events[-1]["message"]["wholesale"]["status"] == "pending"
     detail = await client.get(f"/api/conversations/{conversation_id}")
     assert detail.status_code == 200
     assert [m["role"] for m in detail.json()["messages"]] == ["user", "assistant"]
@@ -61,10 +64,40 @@ async def test_conversation_lifecycle_and_sse_reply(
     renamed = await client.patch(f"/api/conversations/{conversation_id}", json={"title": "Greeting"})
     assert renamed.json()["title"] == "Greeting"
     usage = await client.get("/api/usage/me")
-    assert usage.json()["replies"] == 1 and usage.json()["wholesale_pending"] == 1
+    assert usage.json()["replies"] == 1
     assert (await client.delete(f"/api/conversations/{conversation_id}")).status_code == 204
     assert (await client.get(f"/api/conversations/{conversation_id}")).status_code == 404
     assert len(backend.calls) == 1
+
+
+@pytest.mark.parametrize("admin", [False, True])
+async def test_what_the_network_charges_is_on_the_admin_page_and_nowhere_else(
+    client: httpx.AsyncClient, backend: ScriptedBackend, store: MemoryStore, admin: bool
+) -> None:
+    """D42: a user sees only what they pay. Read from the bodies whole, so a field added later is caught."""
+    me = await signup(client, "alice@example.com")
+    await store.set_admin(UUID(me["id"]), admin)
+    conversation_id = (await client.post("/api/conversations")).json()["id"]
+    reply = await client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "Hello"})
+    charged = Money(amount=Decimal("0.0777"), currency="USD")
+    backend.costs[backend.job_ids[0]] = WholesaleCost(status="delivered", amount=charged)
+    bodies = [reply.text]
+    for path in (
+        f"/api/conversations/{conversation_id}",
+        "/api/conversations",
+        "/api/usage/me",
+        "/api/model",
+    ):
+        answer = await client.get(path)
+        assert answer.status_code == 200
+        bodies.append(answer.text)
+    for body in bodies:
+        assert "0.0777" not in body and "wholesale" not in body and "network_" not in body
+    everyone = await client.get("/api/admin/users")
+    if admin:
+        assert everyone.json()[0]["totals"]["wholesale"]["amount"] == "0.0777"
+    else:
+        assert everyone.status_code == 403 and "0.0777" not in everyone.text
 
 
 async def test_users_cannot_see_each_others_conversations(client: httpx.AsyncClient) -> None:
@@ -156,41 +189,7 @@ async def test_patch_thinking_and_continue_route(client: httpx.AsyncClient, back
 async def test_image_route_serves_the_owner_only(
     client: httpx.AsyncClient, application, backend: ScriptedBackend, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
-    from datetime import timedelta
-
-    from chatlpt.adapters.images import LocalImageFiles
-    from chatlpt.contracts import ReplyChunk, ToolCall
-    from chatlpt.services.images import ImageService
-    from chatlpt.testing import ScriptedImageBackend, StaticImagePrices
-
-    class FetchFromMock:
-        """LocalImageFiles with the fetch replaced: no network in tests."""
-
-        def __init__(self) -> None:
-            self.inner = LocalImageFiles(tmp_path / "images")
-
-        async def fetch(self, url: str) -> bytes:
-            return b"\xff\xd8\xffJPEG"
-
-        def save(self, image_id, content_type, data):  # type: ignore[no-untyped-def]
-            return self.inner.save(image_id, content_type, data)
-
-        def path(self, relative: str) -> str:
-            return self.inner.path(relative)
-
-        def delete(self, relative: str) -> None:
-            self.inner.delete(relative)
-
-    application.images = ImageService(
-        ScriptedImageBackend(),
-        FetchFromMock(),
-        application.store,
-        application.store,
-        StaticImagePrices(),
-        application.clock,
-        retention=timedelta(days=30),
-    )
-    application.chat._images = application.images
+    drawing(application, tmp_path)
     await signup(client, "alice@example.com")
     conversation_id = (await client.post("/api/conversations")).json()["id"]
     model = (await client.get("/api/model")).json()

@@ -14,6 +14,7 @@ from chatlpt.contracts import (
     Conversation,
     GeneratedImage,
     ImagePriceTable,
+    IssuerIdentity,
     Message,
     ModelInfo,
     NetworkTotals,
@@ -62,6 +63,34 @@ class OAuthProvider(Protocol):
     async def exchange(self, redirect_uri: str, code: str, code_verifier: str) -> OAuthIdentity:
         """Trade the code (with the PKCE verifier) for a verified identity. Raises NotAuthenticated."""
         ...
+
+
+class IssuerAccounts(Protocol):
+    """The issuer of MCP's access tokens: proves which account there belongs to a signed-in person (D39)."""
+
+    issuer: str
+
+    async def authorization_url(self, redirect_uri: str, state: str, code_verifier: str) -> str:
+        """As ``OAuthProvider``'s, read from the issuer first. Raises IssuerUnavailable."""
+        ...
+
+    async def exchange(self, redirect_uri: str, code: str, code_verifier: str) -> IssuerIdentity:
+        """Trade the code for the account it proves. Raises NotAuthenticated."""
+        ...
+
+
+class IssuerLinkStore(Protocol):
+    """Which company account is which user (D39): one account to one user, at each issuer."""
+
+    async def link_issuer(self, user_id: UUID, identity: IssuerIdentity) -> None:
+        """Replaces the user's earlier account at this issuer, and any other user's link to this account."""
+        ...
+
+    async def user_by_issuer(self, issuer: str, subject: str) -> User | None: ...
+
+    async def issuer_link(self, user_id: UUID, issuer: str) -> IssuerIdentity | None: ...
+
+    async def unlink_issuer(self, user_id: UUID, issuer: str) -> None: ...
 
 
 class UserStore(Protocol):
@@ -126,9 +155,11 @@ class ConversationStore(Protocol):
 
 
 class UsageLedger(Protocol):
-    """The retail book. Its totals carry zero network cost; the engine owns that book (D29)."""
+    """The retail book. The network's is the engine's (D29)."""
 
     async def record(self, record: UsageRecord) -> None: ...
+
+    async def records_between(self, start: datetime, end: datetime) -> list[UsageRecord]: ...
 
     async def totals(self, user_id: UUID | None, start: datetime, end: datetime) -> UsageTotals: ...
 
@@ -334,7 +365,14 @@ class VoicePriceSource(Protocol):
 
 
 class AppStore(
-    UserStore, ConversationStore, UsageLedger, ModelInfoCache, ImageRepo, VoiceCallStore, Protocol
+    UserStore,
+    IssuerLinkStore,
+    ConversationStore,
+    UsageLedger,
+    ModelInfoCache,
+    ImageRepo,
+    VoiceCallStore,
+    Protocol,
 ):
     """Every app-owned record, behind one interface. SQL implementation: chatlpt.store."""
 

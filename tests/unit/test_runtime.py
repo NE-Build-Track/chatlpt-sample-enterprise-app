@@ -339,3 +339,87 @@ async def test_stopping_twice_is_harmless(tmp_path: Path, caplog: pytest.LogCapt
     await app.stop()  # the HTTP lifespan's stop
     await app.stop()  # then the CLI's finally
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+# -- MCP (D39) --------------------------------------------------------------------------------------
+
+
+def mcp_settings(tmp_path: Path, **changes: object) -> Settings:
+    values: dict[str, object] = {
+        "database_url": f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        "session_secret": "s",
+        "pricing_file": str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        "public_base_url": "https://chat.example",
+        "tenant_id": "grant-1",
+        "mcp_enabled": True,
+        "issuer_client_id": "chatlpt",
+        "issuer_client_secret": "its-secret",
+    }
+    return Settings.model_validate({**values, **changes})
+
+
+def mcp_engine_settings(tmp_path: Path, **changes: object) -> EngineSettings:
+    values: dict[str, object] = {
+        "signer_url": SIGNER,
+        "discovery_url": DISCOVERY,
+        "auth": ("jwt",),
+        "jwt_issuer": "https://login.example",
+        "jwt_audience": ("chatlpt-rest",),
+        "jwt_tenant_id": "grant-1",
+        "mcp_resource": "https://chat.example/mcp",
+    }
+    return engine_settings(tmp_path, **{**values, **changes})
+
+
+async def test_mcp_is_wired_over_the_same_engine_with_the_tokens_issuer(tmp_path: Path) -> None:
+    app = await Application.from_settings(mcp_settings(tmp_path), mcp_engine_settings(tmp_path))
+    try:
+        assert app.mcp is not None and app.issuer is not None and app.links is not None
+        assert app.issuer.issuer == "https://login.example"
+        assert app.oauth == {}  # it proves a company account to a signed-in person; it is no way to sign in
+        assert app.mcp.engine is app._engine
+        assert (app.mcp.engine.authenticator.challenge() or "").startswith("Bearer")
+    finally:
+        await app.stop()
+
+
+async def test_mcp_is_off_unless_asked_for(tmp_path: Path) -> None:
+    app = await Application.from_settings(
+        mcp_settings(tmp_path, mcp_enabled=False), mcp_engine_settings(tmp_path)
+    )
+    try:
+        assert app.mcp is None and app.issuer is None and app.links is None
+    finally:
+        await app.stop()
+
+
+@pytest.mark.parametrize(
+    ("ours", "engines", "named"),
+    [
+        ({}, {"auth": ("jwt", "api_keys")}, "LPB_AUTH must be jwt alone"),
+        ({}, {"jwt_actor_claim": "email"}, "LPB_JWT_ACTOR_CLAIM"),
+        ({}, {"jwt_tenant_id": "grant-2"}, "LPB_JWT_TENANT_ID"),
+        ({}, {"jwt_tenant_id": None, "jwt_tenant_claim": "org"}, "LPB_JWT_TENANT_ID"),
+        (
+            {},
+            {"mcp_resource": "https://old.example/mcp"},
+            "LPB_MCP_RESOURCE must be https://chat.example/mcp",
+        ),
+        ({"issuer_client_secret": None}, {}, "CHATLPT_ISSUER_CLIENT_SECRET"),
+        ({"tenant_id": None}, {}, "CHATLPT_TENANT_ID"),
+        ({}, {"signer_url": None}, "LPB_SIGNER_URL"),
+    ],
+)
+async def test_half_configured_mcp_does_not_start(
+    tmp_path: Path, ours: dict[str, object], engines: dict[str, object], named: str
+) -> None:
+    with pytest.raises(ValueError, match=named):
+        await Application.from_settings(
+            mcp_settings(tmp_path, **ours), mcp_engine_settings(tmp_path, **engines)
+        )
+    assert not (tmp_path / "app.db").exists()  # refused before anything is opened
+
+
+async def test_mcp_without_an_engine_does_not_start(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="LPB_DISCOVERY_URL"):
+        await Application.from_settings(mcp_settings(tmp_path), None)

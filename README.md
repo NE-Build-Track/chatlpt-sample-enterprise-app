@@ -15,9 +15,9 @@
 
 A ChatGPT-style chat application that runs its model on the **Livepeer network** through the
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine, pays
-orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and shows two
-numbers under every reply: what the network actually charged (**wholesale**) and what the customer
-pays (**retail**).
+orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and keeps two
+books: what the customer pays (**retail**), shown under every reply, and what the network actually
+charged (**wholesale**), shown beside it to admins only (D42).
 
 It is a **sample enterprise application**: a reference for embedding the engine in a Python backend,
 and a reference for building such an app agent-first, where the repository is the system of record.
@@ -61,10 +61,12 @@ and plans checked in as artifacts.
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price
-  (one flat price per picture, $0.005, D41) and the network cost.
-- Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
-  Qwen list prices; **wholesale** cost from the engine once Batteries reports it.
+  (one flat price per picture, $0.005, D41).
+- Under each reply: prompt, completion and reasoning tokens, and what the user pays, from Alibaba
+  Cloud's Qwen list prices.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
+- **From other apps:** ask ChatLPT from Claude Code, ChatGPT or another MCP app, signed in with a company
+  account, with the same history and prices (D39, [setup](docs/RELIABILITY.md#use-from-mcp-apps)).
 - A minimal admin page: per-user tokens, retail, wholesale and margin.
 
 The full spec, with phase 2, is [docs/product-specs/chatlpt.md](docs/product-specs/chatlpt.md).
@@ -103,8 +105,8 @@ Browser ──session cookie──▶ chatlpt (FastAPI + static React)
 A reply: the route authenticates the session, the chat service builds the message list within the
 derived context window, the engine adapter runs the paid job with `stream_options.include_usage`,
 chunks go to the browser as server-sent events and are saved on completion with token counts, the
-retail cost is computed from the price table, and the network cost is read from the engine whenever
-the reply is shown (D29); nothing copies it. If the browser leaves mid-reply, the app keeps reading so the paid reply is
+retail cost is computed from the price table. The network cost stays in the engine and is read when an
+admin looks at it (D29, D42); nothing copies it. If the browser leaves mid-reply, the app keeps reading so the paid reply is
 not lost.
 
 ## Conventions
@@ -194,6 +196,7 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
+| `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps) |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
 | `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
 

@@ -19,6 +19,9 @@ acceptance checks pass, in the same commit. Known shortcuts go to
 | [plan-06-streaming-adapter](exec-plans/completed/plan-06-streaming-adapter.md) | Move the pin, swap `adapters/engine.py`, verify deltas end to end | completed 2026-10-19 |
 | [plan-07-model-driven-images](exec-plans/completed/plan-07-model-driven-images.md) | The assistant draws through a tool call; images stored, priced and captioned | completed 2026-10-19 |
 | [plan-08-dependency-injection](exec-plans/completed/plan-08-dependency-injection.md) | Move onto builder-core's DI refactor: `create` with decorate, settings as values, `ActorApi`, `FakeEngine` | completed 2026-10-23; shown live on the deployed stack (23 replies and checks); pinned to `releases/m3` `629f1ab` (PRs #41 to #44 merged) |
+| [plan-09-network-voice](exec-plans/active/plan-09-network-voice.md) | Spoken calls with the network's voice runner | in review |
+| [plan-10-enterprise-worker](exec-plans/active/plan-10-enterprise-worker.md) | ChatLPT pays through a clearinghouse someone else operates | in review |
+| [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; a paid run and ChatGPT remain |
 
 Small changes do not need a plan; they need a test and a sentence in the commit.
 

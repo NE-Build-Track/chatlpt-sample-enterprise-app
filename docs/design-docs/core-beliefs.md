@@ -6,9 +6,9 @@ steer, agents execute, and the repository is the only context an agent has.
 
 ## Product
 
-1. **Two books.** Wholesale is what the network charged, read from the engine whenever it is shown
-   and never copied (D29). Retail is what the customer pays, from the app's own price tables. Both are
-   shown; neither is derived from the other. Keeping retail above wholesale is the operator's job,
+1. **Two books.** Wholesale is what the network charged, read from the engine when it is needed and never
+   copied (D29). Retail is what the customer pays, from the app's own price tables. A user sees retail
+   only; an admin sees both (D42). Neither is derived from the other. Keeping retail above wholesale is the operator's job,
    not the app's (D38, superseded).
 2. **Missing evidence is never zero.** A network cost that has not arrived is `pending`; one the
    engine has no record of is `unknown`. A reply whose payment went out but whose outcome is unknown
