@@ -25,11 +25,13 @@ from chatlpt.adapters.engine_jobs import EnginePictureJobs
 from chatlpt.contracts import NewPicture, User
 from chatlpt.errors import ChatUnavailable, Conflict, NotFound, ReplyFailed
 from chatlpt.services.background import BackgroundPictures
+from chatlpt.services.failures import explain
 from chatlpt.testing import FixedClock, MemoryImageFiles, MemoryStore, StaticImagePrices
 from tests.unit.engine_payments import TENANT, FakeAllotments, engine_actors
 from tests.unit.test_image_adapters import FLUX2, IMAGE_APP, OPENAI_APP, OPENAI_PATH, OPENAI_RUNNER, png
 
 ALICE, BOB = UUID(int=1), UUID(int=2)
+UNPAYABLE = '{"error":"quote cannot be paid within ticket EV and funding limits"}\n'
 LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
 
 
@@ -145,6 +147,24 @@ async def test_only_the_app_that_refuses_at_first_is_asked_again() -> None:
     queued = await others.submit(ALICE, "a fox", "ref-1")
     await fal.jobs.advance()
     assert not (await others.get(ALICE, queued.id)).ask_again
+
+
+async def test_a_price_the_orchestrator_would_not_be_paid_is_an_admins_matter_and_not_asked_again() -> None:
+    """What ai1 answered on 16 December 2026, before any payment. The engine reads it as a refused request."""
+    unpaid = Fails(kind="runner_rejected", message="HTTP 400", status_code=400, body=UNPAYABLE)
+    engine, jobs = pictures(unpaid)
+    queued = await jobs.submit(ALICE, "a fox", "ref-1")
+    await engine.jobs.advance()
+    failed = await jobs.get(ALICE, queued.id)
+    assert failed.state == "failed" and failed.failure is not None and not failed.ask_again
+    assert (failed.failure.category, failed.failure.recovery) == ("payment", "admin")
+    told = explain(failed.failure)
+    assert told.title == "It could not be paid for" and "admin" in told.next_step
+    in_chat = EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP)
+    with pytest.raises(ChatUnavailable, match="payment wallet") as raised:
+        await in_chat.generate(ALICE, "a fox", "square", operation_ref="ref-2")
+    assert raised.value.failure is not None and raised.value.failure.category == "payment"
+    assert [r.operation_ref for _, r in engine.jobs.requests] == ["ref-1", "ref-2"]
 
 
 async def test_the_answer_is_read_by_its_shape_whatever_app_is_configured_now() -> None:
