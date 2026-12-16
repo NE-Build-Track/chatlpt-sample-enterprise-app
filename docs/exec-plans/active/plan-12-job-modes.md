@@ -45,8 +45,12 @@ transport. `test_what_the_network_charges_is_on_the_admin_page_and_nowhere_else`
 an async job that succeeded and for one that failed with each recovery.
 
 Not done: a browser test. The scripts in `web/e2e` drive a deployed app and spend money, and there is no scripted server
-to point them at, so a free one is new work. The pages are tested with Vitest over scripted answers. Nobody has
-looked at them in a browser yet.
+to point them at, so a free one is new work. The pages are tested with Vitest over scripted answers.
+
+2026-12-16 — **The pages were walked in a browser,** by hand, over the real app, store and web build with scripted
+backends: no engine, nothing paid, at desktop and phone width. A picture was asked for, drawn, refused, left uncertain
+and cancelled, and a reply and a call were read back. Three things came out of it and are fixed: an uncertain picture said that
+it could not be paid for and that it may have run; a phone showed neither the state nor the cost; prices ended in zeros.
 
 ## Decision log
 
