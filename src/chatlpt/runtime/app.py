@@ -378,7 +378,10 @@ class Application:
             await self.voice.reconcile()  # calls a previous process left: closed and ended as abandoned
         except Exception:
             _LOG.exception("voice reconcile failed", extra={"event": "voice.reconcile_failed"})
-        await self.chat.reconcile()  # replies a previous process was writing
+        try:
+            await self.chat.reconcile()  # replies a previous process was writing
+        except Exception:
+            _LOG.exception("chat reconcile failed", extra={"event": "chat.reconcile_failed"})
         self._stop.clear()
         self._tasks = [
             asyncio.create_task(self.background.run(), name="background-pictures"),

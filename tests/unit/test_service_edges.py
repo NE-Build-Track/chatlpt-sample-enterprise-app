@@ -30,6 +30,34 @@ async def test_unexpected_exception_still_closes_the_queue(
     )  # never left streaming
 
 
+async def test_the_person_is_told_even_when_the_failure_cannot_be_recorded(
+    application: Application, store: MemoryStore, backend: ScriptedBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await application.auth.signup(NewUser(email="lost@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the database is locked")
+
+    backend.fail_with = ChatUnavailable("payment refused everywhere")
+    monkeypatch.setattr(store, "update_message", broken)
+    monkeypatch.setattr(store, "get_message", broken)
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+    assert events[-1].type == "error" and events[-1].error == "the reply failed unexpectedly"
+
+
+async def test_a_start_survives_replies_that_cannot_be_resolved(
+    application: Application, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(error: str) -> int:
+        raise RuntimeError("the database is locked")
+
+    await application.stop()
+    monkeypatch.setattr(store, "end_streaming", broken)
+    await application.start()
+    assert (await application.health()).ready
+
+
 async def test_unavailable_raised_by_the_backend_marks_the_placeholder_failed(
     application: Application, store: MemoryStore, backend: ScriptedBackend
 ) -> None:
