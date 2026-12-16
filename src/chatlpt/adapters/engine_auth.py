@@ -4,12 +4,12 @@ The engine's own authenticator verifies the token (signature, issuer, audience, 
 answers the actor the web app uses for that person, so both share one allocation. The token's subject is
 looked up as a linked company account, never by email.
 
-The actor may only read. A token that may not spend (no ``jobs.run`` scope) is refused whole, because
-``chatlpt_ask`` spends. The engine's own ``run_job`` is then refused by its policy: it would spend the user's
-allocation with no charge in ChatLPT's books.
+The actor has no permission in the engine: ChatLPT's tools need none, and the engine's own, which would show
+what the network charges or spend with no charge in ChatLPT's books, are not served (``http/mcp.py``). A token
+that may not spend (no ``jobs.run`` scope) is refused whole, because ``chatlpt_ask`` spends.
 
-A good sign-in whose account is not connected is let in with no permission, so that ChatLPT's tools can tell
-the person where to connect it. Refused here, an MCP app only asks them to sign in again (D39).
+A good sign-in whose account is not connected is let in too, so that ChatLPT's tools can tell the person where
+to connect it. Refused here, an MCP app only asks them to sign in again (D39).
 """
 
 from livepeer_builder import AccessDenied, ActorContext, AuthRequest
@@ -17,8 +17,6 @@ from livepeer_builder.protocols import Authenticator
 
 from chatlpt.contracts import NOT_CONNECTED
 from chatlpt.protocols import IssuerLinkStore
-
-READS = frozenset({"discover", "jobs.read", "costs.read"})
 
 
 class LinkedUserAuthenticator:
@@ -41,7 +39,6 @@ class LinkedUserAuthenticator:
         return ActorContext(
             actor_id=str(user.id),
             tenant_id=self._tenant_id,
-            permissions=READS & token.permissions,
             auth=token.auth,
         )
 

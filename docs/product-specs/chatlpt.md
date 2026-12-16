@@ -92,7 +92,10 @@ Every assistant message records, and the UI shows:
   It answers with the text, links to any pictures (they open in a browser signed in to ChatLPT) and what it cost
   the user. The reply is in the sidebar like any other.
 - `chatlpt_conversations()` lists the user's conversations. It is free.
-- Until a company account is connected, both tools answer with the address of the Connect page.
+- `chatlpt_usage()` gives the person's own totals for the month, on the website and here, and what they were
+  charged. For an admin it adds what the network charged for them. It is free.
+- These are the only tools. A user never sees what the network charges.
+- Until a company account is connected, every tool answers with the address of the Connect page.
 
 ### Admin
 

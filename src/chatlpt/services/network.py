@@ -98,6 +98,10 @@ class NetworkCostService:
         costs += [i.wholesale for m in messages for i in m.images if i.wholesale is not None]
         return _merge(retail, _sum(costs))
 
+    async def retail_totals(self, user_id: UUID, start: datetime, end: datetime) -> UsageTotals:
+        """What the user was charged, and nothing of the network's: what a user may see (D39)."""
+        return await self._ledger.totals(user_id, start, end)
+
     async def user_totals(self, user_id: UUID, start: datetime, end: datetime) -> UsageTotals:
         retail = await self._ledger.totals(user_id, start, end)
         return _merge(retail, await self._network(user_id, start, end))

@@ -131,11 +131,13 @@ Plan 11, D39. `create_app` mounts the engine's MCP server (`mount_mcp`) when `CH
 
 1. The app finds the company's issuer at `/.well-known/oauth-protected-resource/mcp` and signs the person in there.
 2. Each request passes the engine's gate. Its token check is wrapped by `adapters/engine_auth.py`, which looks up
-   the token's (issuer, subject) in `issuer_links` and answers the website's actor for that user, allowed to
-   read only. `runtime/engine.py` installs the wrapper through the engine's `decorate` hook.
+   the token's (issuer, subject) in `issuer_links` and answers the website's actor for that user, with no
+   permission in the engine. `runtime/engine.py` installs the wrapper through the engine's `decorate` hook.
 3. `chatlpt_ask` (`http/mcp.py`) takes only the user's id from that actor and starts a normal reply with
    `services/chat.py`, which pays with the user's own actor as on the website. It waits for the end and returns
    the text, links to any pictures and what the user pays. If the app hangs up, the reply is finished and saved.
+4. The engine's own tools are taken off the server, because they show what the network charges. `chatlpt_usage`
+   answers a user from the retail book alone, and an admin from both.
 
 ## A voice call, end to end
 
