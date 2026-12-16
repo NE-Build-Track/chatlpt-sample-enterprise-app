@@ -13,6 +13,7 @@ debt), B (tested, minor debt), C (works, gaps), D (scaffold), – (not started).
 | Billing (two books) | B | Retail exact and property-tested for chat and images; network cost read from the engine (D29), failed paid replies included; the app's own probes are not in the ledger (T6) |
 | Admin | C | Routes and permissions tested; image counts shown; no quotas (phase 2) |
 | Images (model-driven) | B | Tool loop, pricing, retention and the route tested; shown live through the app; one image model, no editing |
+| Jobs in every mode | B | Settling tested at every point a process can stop, on SQLite and on builder-core's real engine over fakes; nothing run live, and no browser test (plan 12) |
 | Store and migrations | B | Contract suite runs on SQLite and the in-memory fake; migration drift test |
 | HTTP and SSE | B | Routes, CSRF, ownership and the SSE frame format tested |
 | UI | C | Builds, typed, zod at the boundary; verified in a real browser by screenshot; no automated browser test yet |

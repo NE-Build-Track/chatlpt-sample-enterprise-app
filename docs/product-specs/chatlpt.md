@@ -54,7 +54,8 @@ coding agents.
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
   to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
-  prompt, size and price (one flat price per picture, D41). No image button.
+  prompt, size and price (one flat price per picture, D41). No image button in the chat; a picture can be asked
+  for in the background on the [Jobs page](#jobs).
 
 - **Voice chat** (plan 09, D32): **Start voice chat** above the composer opens a spoken conversation
   with the network's voice agent (`live/voice-agent`: speech recognition, a language model and speech,
@@ -86,6 +87,29 @@ admin sees both, on the admin page (D42).**
 - Wholesale is never guessed from retail or the other way around.
 - Retail is what the customer pays from the price tables; keeping it above what the network asks is
   the operator's job, not the app's (D38, superseded).
+
+### Jobs
+
+Proposed (D44). **Jobs** in the profile menu lists the user's own work, newest first, however it ran:
+
+| How | What | When it ends |
+| --- | --- | --- |
+| Right away | a chat reply, or a picture the assistant drew | with the reply |
+| In the background | a picture asked for on this page | when it is drawn; nobody has to wait |
+| Live call | a voice call | when somebody hangs up, or at its limit |
+
+- **A picture in the background:** a form takes the prompt and says the price. It answers at once with the job's
+  page. Closing the tab or restarting ChatLPT loses nothing. While it waits it can be cancelled, for nothing.
+- **A page for each job**, by its id, which a reload shows again: its state, how and when it ran, its result, what it
+  used, what it cost the user, and the engine's reference for support.
+- **No result, no guessing.** A job with nothing to show says why: the picture was kept for its time and deleted,
+  the chat was deleted, nothing was said in the call, or the model answered with no text.
+- **What went wrong** is said in three parts: what it was about, what that means, and what the person can do. The words come from
+  the engine's `category` and `recovery`.
+- **Cost** is what the user pays, and nothing of the network's (D42). An open job's is "Pending", never $0. Work that gave no
+  result is "Not charged". A reply whose runner reported no tokens says so.
+- Deleting a chat deletes its text and pictures. Its work stays listed with what it cost.
+- Another user's job is not found.
 
 ### Other apps
 

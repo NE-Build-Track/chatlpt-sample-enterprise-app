@@ -54,9 +54,10 @@ flowchart LR
 | `jobs.streaming.stream` and `JobStreamApi` | A chat reply, streamed | `StreamingEngineChat` |
 | `jobs.run` | A reply when the transport cannot stream, the model card (`GET /v1/models`) and every image | `BufferedEngineChat`, `EngineImages` |
 | `jobs.report_usage` | Token counts after a reply, a courtesy copy | `BufferedEngineChat.report_usage` |
+| `jobs.submit`, `get`, `result`, `cancel`, `list_jobs` | A picture drawn in the background (D44), settled by `services/background.py` | `EnginePictureJobs` |
 | `costs.for_job`, `costs.summary` | The network cost of a message or image, and a user's totals, read each time they are shown (D29) | `BufferedEngineChat.wholesale`, `network_totals` |
 | `health()`, `discovery.candidates` | Readiness: can a reply or an image run now? | `BufferedEngineChat.ready`, `EngineImages.ready` |
-| `JobFailed` and the `EngineError`s | Translated into ChatLPT's own errors at the adapter | `adapters/engine.py` (`failure_from`) |
+| `JobFailed` and the `EngineError`s | Translated into ChatLPT's own errors at the adapter | `adapters/engine_failures.py` (`failure_from`) |
 
 **Not used:** `AdminApi` (provisioning, keys, grants, reconciliation), builder-core's REST service, and
 engine API keys. Payment is per actor (D31): each user's jobs are paid from their own allocation.
@@ -461,7 +462,7 @@ is `retry`), and an image is asked once more only after a runner's 400 whose rec
 | `NoCapacity`, `NotProvisioned`, `ProviderUnavailable` | `ChatUnavailable` | `failed`, `unavailable` | `error` event with `retry_after_s` |
 | `JobFailed` whose recovery is `check`: job state `uncertain`, a `timeout`, a paid `abandoned`, or an attempt that may have reached a runner | `ReplyFailed(uncertain=True)` | `uncertain`, partial text kept, `job_id` | `error` event |
 | any other `JobFailed` (`final`, `fix_request`, or `admin` after paying), including a paid `refused` or `payment` | `ReplyFailed(payment_sent=...)` | `failed`, partial text kept, `job_id` | `error` event |
-| `OperationExists`, `OperationConflict` | `Conflict` | left `streaming` (see question 6) | `error` event |
+| `OperationExists`, `OperationConflict` | `Conflict` | `uncertain` (question 6) | `error` event |
 | any other `EngineError` | `ReplyFailed(payment_sent=False)` | `failed` | `error` event |
 
 Once the SSE response has started, every error reaches the browser as an `error` event, not as an HTTP
@@ -554,7 +555,6 @@ Points worth deciding, noticed while drawing these:
    metadata is missing and the cached window is stale (D14).
 5. **Per-user cost and caps follow the allocation (D31).** Each user pays from their own allocation, so
    the engine's per-user totals and the signer's cap are both per user.
-6. **A reply can stay `streaming`.** `ChatService._produce` updates the placeholder only on
-   `ReplyFailed` and `ChatUnavailable`. A `Conflict`, an unexpected error, or a restart mid-reply leaves
-   the message `streaming`, and nothing resolves it on start, unlike the engine's
-   `recover_interrupted`. The engine's job record is still correct.
+6. ~~**A reply can stay `streaming`.**~~ **Closed by plan 12 (D44).** An error the pipeline does not handle ends the
+   reply `uncertain` at once, and `ChatService.reconcile` does the same at start for replies a stopped process was
+   writing.

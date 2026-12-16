@@ -83,6 +83,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 | Context window | `services/context.py` | [decisions D14](docs/design-docs/decisions.md) |
 | Billing (two books) | `services/billing.py`, `adapters/pricing.py` | [chatlpt.md#usage-and-cost](docs/product-specs/chatlpt.md#usage-and-cost) |
 | Images (model-driven) | `services/images.py`, `adapters/engine.py` (`EngineImages`), `adapters/images.py` | [decisions D25](docs/design-docs/decisions.md) |
+| Jobs in every mode | `services/background.py` (async pictures), `services/jobs.py` (the history), `services/failures.py`, `adapters/engine_jobs.py`, `store/jobs.py` | [chatlpt.md#jobs](docs/product-specs/chatlpt.md#jobs) |
 | MCP apps | `http/mcp.py`, `adapters/engine_auth.py`, `services/links.py` | [chatlpt.md#other-apps](docs/product-specs/chatlpt.md#other-apps) |
 | Admin | `services/admin.py` | [chatlpt.md#admin](docs/product-specs/chatlpt.md#admin) |
 
@@ -127,6 +128,25 @@ When the model answers with a `generate_image` tool call instead of text, the sa
 the assistant message becomes a `tool_call` message, `services/images.py` runs the image app through the
 engine, fetches the bytes from the runner's temporary URL onto the volume and writes the image's own
 ledger row, and a second model call with the tool result produces the caption as a separate message.
+
+## A background picture, end to end
+
+Plan 12, D44. The one job ChatLPT runs in the engine's async mode.
+
+1. `POST /api/jobs/pictures`: `services/background.py` keeps a `background_pictures` row with the price shown to the
+   user, then asks the `PictureJobs` port for an async job. `adapters/engine_jobs.py` calls `jobs.submit` for the
+   user's own actor, under an `operation_ref` made from the row's id. The engine stores the job and answers; so does
+   the route, with 202 and the job's page.
+2. The engine's worker runs the job and keeps the result in its own database. No connection of the browser's is
+   involved.
+3. The service's loop looks at each open row every two seconds. A row with no job id, left by a process that stopped
+   while asking, is looked up by its reference and asked for again only if the engine has nothing under it. With no
+   open row the loop sleeps until the next ask.
+4. When the job succeeded, the loop reads the result, writes the file, and then **in one transaction** ends the row and writes
+   the ledger row. The update applies only to a row that has not ended, so a picture is charged once, also after a
+   restart or with two settlers. A job that gave nothing ends the row without a ledger row.
+5. The Jobs pages read one list over `messages`, `images`, `background_pictures`, `voice_calls` and, for chats since
+   deleted, `usage_records` (`store/jobs.py`). The contracts they answer with have no field for the network's cost.
 
 ## A question from an MCP app, end to end
 
