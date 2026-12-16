@@ -1,16 +1,18 @@
-# Picture prices: ours, and fal.ai's for comparison
+# Picture prices
 
-ChatLPT charges its own price for a picture (D38), because fal's list price for the default model is a quarter
-of what the network asks. The price is per megapixel, rounded up, in
-[`config/pricing/`](../../config/pricing/).
+ChatLPT charges one flat price per picture (D41), taken from fal's list price for the model behind the
+picture app. The price is in [`config/pricing/`](../../config/pricing/).
 
 | Picture app | Network asks, per request | A sale may need two (T13) | Customer pays |
 | --- | --- | --- | --- |
-| `text-to-image`, the default (`flux-2-klein-4b.json`) | $0.02 (2026-12-15) | $0.04 | **$0.05** |
-| `comfystream/fal-flux-schnell` (`fal-flux-schnell.json`) | about $0.003 (2026-10-19) | $0.006 | **$0.0075** |
+| `text-to-image`, the default (`flux-2-klein-4b.json`) | $0.02 (2026-12-15) | $0.04 | **$0.005** |
+| `comfystream/fal-flux-schnell` (`fal-flux-schnell.json`) | about $0.003 (2026-10-19) | $0.006 | **$0.003** |
 
-Both are two and a half times one request. `text-to-image` draws 512×512 whatever the preset
-([orchestrators.md](orchestrators.md)), so each picture is one megapixel.
+`text-to-image` draws 512×512 whatever the preset ([orchestrators.md](orchestrators.md)), so fal's per-megapixel
+list price and ChatLPT's flat price are the same number today; the flat price does not change if the runner
+ever draws another size. A runner whose price is above what a picture is sold for is warned about, not
+refused (D41): with these numbers the network asks more than a sale brings, and that is the operator's to
+act on.
 
 Each price file names the runner app it is for (`app`) and the format that app speaks (`api`). With pictures
 on, ChatLPT does not start unless they are `CHATLPT_IMAGE_APP` and `CHATLPT_IMAGE_API`. A price file of your

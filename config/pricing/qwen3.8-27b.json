@@ -7,8 +7,6 @@
   "output_per_m": "3",
   "cached_input_per_m": "0.1",
   "thinking_output_per_m": null,
-  "minimum_per_reply": "0.0003",
-  "minimum_per_second": "0.00005",
   "source_url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-27b",
   "observed_at": "2026-10-19T00:00:00Z"
 }

@@ -12,7 +12,6 @@ two assistant messages, one of them a ``tool_call`` message carrying the image.
 import asyncio
 import json
 import logging
-import math
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from typing import Literal
@@ -230,7 +229,6 @@ class ChatService:
         calls: list[ToolCall] = []
         usage: TokenUsage | None = None
         finish_reason: str | None = None
-        started = self._clock.now()  # the network may bill from here to the end of the stream
         try:
             stream = await backend.open_reply(
                 user.id, fitted, params, operation_ref=str(placeholder.id), tools=tools
@@ -274,8 +272,6 @@ class ChatService:
             )
             raise
 
-        # Before any picture: that is sold on its own. The wall clock may step back, so never below 0.
-        seconds = max(0, math.ceil((self._clock.now() - started).total_seconds()))
         image_calls = [c for c in calls if c.name == GENERATE_IMAGE.name and c.arguments.get("prompt")]
         if image_calls and conversation is not None:
             placeholder = placeholder.model_copy(
@@ -309,7 +305,6 @@ class ChatService:
             "".join(content),
             "".join(reasoning),
             usage,
-            seconds,
             stream.job_id,
             stream.orchestrator_url,
             finish_reason,
@@ -380,14 +375,13 @@ class ChatService:
         content: str,
         reasoning: str,
         usage: TokenUsage | None,
-        seconds: int,
         job_id: UUID | None,
         orchestrator_url: str | None,
         finish_reason: str | None = None,
     ) -> Message:
         now = self._clock.now()
         thinking = bool(reasoning) or (usage is not None and usage.reasoning_tokens > 0)
-        retail = None if usage is None else self._billing.retail(usage, thinking=thinking, seconds=seconds)
+        retail = None if usage is None else self._billing.retail(usage, thinking=thinking)
         final = placeholder.model_copy(
             update={
                 "content": content,
@@ -429,7 +423,6 @@ class ChatService:
                 "job_id": None if job_id is None else str(job_id),
                 "prompt_tokens": None if usage is None else usage.prompt_tokens,
                 "completion_tokens": None if usage is None else usage.completion_tokens,
-                "seconds": seconds,
                 "finish_reason": finish_reason,
                 "continues": None if final.continues_message_id is None else str(final.continues_message_id),
             },

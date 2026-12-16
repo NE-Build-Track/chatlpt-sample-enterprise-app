@@ -10,7 +10,6 @@ from livepeer_builder.testing import FakeEngine
 from pydantic import SecretStr, ValidationError
 
 from chatlpt.config import Settings
-from chatlpt.contracts import LeastCharge
 from chatlpt.runtime import Application, package_version
 from chatlpt.runtime.engine import build_engine
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, StaticPrices
@@ -33,7 +32,7 @@ async def test_build_engine_is_none_without_engine_settings() -> None:
     """No LPB_DISCOVERY_URL means no EngineSettings at all (builder-core D63 requires the URL), signer or not."""
     built = await build_engine(
         None,
-        apps={"a": LeastCharge(base=Decimal("1"))},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset(),
         clock=FixedClock(),
     )
@@ -44,7 +43,7 @@ async def test_build_engine_is_none_without_a_signer(tmp_path: Path) -> None:
     # the signer pays and livepeer/node's discovery lists runners (builder-core D63); chat needs both
     built = await build_engine(
         engine_settings(tmp_path, discovery_url=DISCOVERY),
-        apps={"a": LeastCharge(base=Decimal("1"))},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset(),
         clock=FixedClock(),
     )
@@ -76,7 +75,7 @@ def test_engine_settings_from_env_is_none_only_when_the_discovery_url_is_missing
 async def test_build_engine_with_a_signer_and_discovery_wires_the_filtered_discovery(tmp_path: Path) -> None:
     built = await build_engine(
         engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY),
-        apps={"a": LeastCharge(base=Decimal("1"))},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset({"h"}),
         clock=FixedClock(),
     )
@@ -200,6 +199,43 @@ async def test_the_picture_app_its_format_and_its_price_file_must_agree(tmp_path
         await app.stop()
 
 
+async def test_the_chat_price_file_must_price_the_model_the_chat_app_is_served_by(tmp_path: Path) -> None:
+    """D41: the price file and the chat app are two settings about one model. With discovery answered and
+    naming another model, the app refuses to start rather than charge one model's price for another's
+    replies; with discovery silent (no engine, or no answer yet) there is nothing to compare."""
+    from datetime import UTC, datetime
+
+    from chatlpt.adapters.pricing import FilePriceSource
+    from chatlpt.contracts import ModelInfo
+    from chatlpt.runtime import app as app_module
+
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        session_secret=SecretStr("s"),
+        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        tenant_id="grant-1",
+    )
+    priced = FilePriceSource(Path(settings.pricing_file)).table()
+
+    class Silent:
+        def model_from_discovery(self, app: str) -> ModelInfo | None:
+            return None
+
+    class OtherModel:
+        def model_from_discovery(self, app: str) -> ModelInfo | None:
+            return ModelInfo(
+                app=app,
+                model_id="qwen2.5-7b-instruct",
+                max_model_len=16384,
+                observed_at=datetime(2026, 12, 15, tzinfo=UTC),
+            )
+
+    app_module._check_chat_model(settings, priced, None)  # discovery silent: nothing to compare
+    app_module._check_chat_model(settings, priced, Silent().model_from_discovery(settings.chat_app))
+    with pytest.raises(ValueError, match=r"prices qwen3.8-27b.*served by qwen2.5-7b-instruct"):
+        app_module._check_chat_model(settings, priced, OtherModel().model_from_discovery(settings.chat_app))
+
+
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:
     from chatlpt.adapters.engine import StreamingEngineChat
 
@@ -303,87 +339,3 @@ async def test_stopping_twice_is_harmless(tmp_path: Path, caplog: pytest.LogCapt
     await app.stop()  # the HTTP lifespan's stop
     await app.stop()  # then the CLI's finally
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
-
-
-# -- MCP (D39) --------------------------------------------------------------------------------------
-
-
-def mcp_settings(tmp_path: Path, **changes: object) -> Settings:
-    values: dict[str, object] = {
-        "database_url": f"sqlite+aiosqlite:///{tmp_path}/app.db",
-        "session_secret": "s",
-        "pricing_file": str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
-        "public_base_url": "https://chat.example",
-        "tenant_id": "grant-1",
-        "mcp_enabled": True,
-        "issuer_client_id": "chatlpt",
-        "issuer_client_secret": "its-secret",
-    }
-    return Settings.model_validate({**values, **changes})
-
-
-def mcp_engine_settings(tmp_path: Path, **changes: object) -> EngineSettings:
-    values: dict[str, object] = {
-        "signer_url": SIGNER,
-        "discovery_url": DISCOVERY,
-        "auth": ("jwt",),
-        "jwt_issuer": "https://login.example",
-        "jwt_audience": ("chatlpt-rest",),
-        "jwt_tenant_id": "grant-1",
-        "mcp_resource": "https://chat.example/mcp",
-    }
-    return engine_settings(tmp_path, **{**values, **changes})
-
-
-async def test_mcp_is_wired_over_the_same_engine_with_the_tokens_issuer(tmp_path: Path) -> None:
-    app = await Application.from_settings(mcp_settings(tmp_path), mcp_engine_settings(tmp_path))
-    try:
-        assert app.mcp is not None and app.issuer is not None and app.links is not None
-        assert app.issuer.issuer == "https://login.example"
-        assert app.oauth == {}  # it proves a company account to a signed-in person; it is no way to sign in
-        assert app.mcp.engine is app._engine
-        assert (app.mcp.engine.authenticator.challenge() or "").startswith("Bearer")
-    finally:
-        await app.stop()
-
-
-async def test_mcp_is_off_unless_asked_for(tmp_path: Path) -> None:
-    app = await Application.from_settings(
-        mcp_settings(tmp_path, mcp_enabled=False), mcp_engine_settings(tmp_path)
-    )
-    try:
-        assert app.mcp is None and app.issuer is None and app.links is None
-    finally:
-        await app.stop()
-
-
-@pytest.mark.parametrize(
-    ("ours", "engines", "named"),
-    [
-        ({}, {"auth": ("jwt", "api_keys")}, "LPB_AUTH must be jwt alone"),
-        ({}, {"jwt_actor_claim": "email"}, "LPB_JWT_ACTOR_CLAIM"),
-        ({}, {"jwt_tenant_id": "grant-2"}, "LPB_JWT_TENANT_ID"),
-        ({}, {"jwt_tenant_id": None, "jwt_tenant_claim": "org"}, "LPB_JWT_TENANT_ID"),
-        (
-            {},
-            {"mcp_resource": "https://old.example/mcp"},
-            "LPB_MCP_RESOURCE must be https://chat.example/mcp",
-        ),
-        ({"issuer_client_secret": None}, {}, "CHATLPT_ISSUER_CLIENT_SECRET"),
-        ({"tenant_id": None}, {}, "CHATLPT_TENANT_ID"),
-        ({}, {"signer_url": None}, "LPB_SIGNER_URL"),
-    ],
-)
-async def test_half_configured_mcp_does_not_start(
-    tmp_path: Path, ours: dict[str, object], engines: dict[str, object], named: str
-) -> None:
-    with pytest.raises(ValueError, match=named):
-        await Application.from_settings(
-            mcp_settings(tmp_path, **ours), mcp_engine_settings(tmp_path, **engines)
-        )
-    assert not (tmp_path / "app.db").exists()  # refused before anything is opened
-
-
-async def test_mcp_without_an_engine_does_not_start(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="LPB_DISCOVERY_URL"):
-        await Application.from_settings(mcp_settings(tmp_path), None)

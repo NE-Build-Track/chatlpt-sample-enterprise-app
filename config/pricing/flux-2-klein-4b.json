@@ -2,12 +2,11 @@
   "app": "text-to-image",
   "api": "openai",
   "model": "fal-ai/flux-2/klein/4b",
-  "vendor": "ChatLPT",
+  "vendor": "fal.ai",
   "region": "global",
   "currency": "USD",
-  "unit": "megapixel",
-  "price_per_unit": "0.05",
-  "rounding": "up to the nearest megapixel",
-  "source_url": "https://github.com/NE-Build-Track/chatlpt-sample-enterprise-app/blob/main/docs/references/fal-pricing.md",
-  "observed_at": "2026-12-15T00:00:00Z"
+  "unit": "picture",
+  "price_per_unit": "0.005",
+  "source_url": "https://fal.ai/models/fal-ai/flux-2/klein/4b",
+  "observed_at": "2026-11-18T00:00:00Z"
 }

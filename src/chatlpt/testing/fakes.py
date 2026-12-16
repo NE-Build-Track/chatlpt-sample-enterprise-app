@@ -62,8 +62,6 @@ class StaticPrices:
             output_per_m=Decimal("3.00"),
             cached_input_per_m=Decimal("0.10"),
             thinking_output_per_m=None,
-            minimum_per_reply=Decimal("0.0003"),
-            minimum_per_second=Decimal("0.00005"),
             source_url="https://example.test/prices",
             observed_at=datetime(2026, 10, 19, tzinfo=UTC),
         )
@@ -181,9 +179,8 @@ class StaticImagePrices:
             vendor="test",
             region="test",
             currency="USD",
-            unit="megapixel",
-            price_per_unit=Decimal("0.003"),
-            rounding="up to the nearest megapixel",
+            unit="picture",
+            price_per_unit=Decimal("0.0075"),
             source_url="https://example.test/flux",
             observed_at=datetime(2026, 10, 19, tzinfo=UTC),
         )

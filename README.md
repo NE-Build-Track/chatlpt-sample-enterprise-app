@@ -9,7 +9,7 @@
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](web/tsconfig.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml)
 [![livepeer-builder streaming branch](https://img.shields.io/badge/livepeer--builder-m3%20stream--support%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
-[![Model](https://img.shields.io/badge/model-Qwen2.5--7B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
+[![Model](https://img.shields.io/badge/model-Qwen3.8--27B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
 [![Status](https://img.shields.io/badge/status-alpha%20%C2%B7%20streaming%20%2B%20images%20live-orange)](docs/PLANS.md)
 [![Agent-first](https://img.shields.io/badge/built-agent--first-8A2BE2)](docs/references/harness-engineering.md)
 
@@ -17,7 +17,7 @@ A ChatGPT-style chat application that runs its model on the **Livepeer network**
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine, pays
 orchestrators through a **self-hosted remote signer and Clearinghouse Batteries**, and shows two
 numbers under every reply: what the network actually charged (**wholesale**) and what the customer
-pays (**retail**), which is always above what the network asks.
+pays (**retail**).
 
 It is a **sample enterprise application**: a reference for embedding the engine in a Python backend,
 and a reference for building such an app agent-first, where the repository is the system of record.
@@ -54,19 +54,17 @@ and plans checked in as artifacts.
 ## What it does
 
 - Sign up with email and password; sign in with Google or GitHub when configured.
-- Chat with Qwen3.8-27B (the network app `blueclaw/chat/qwen3.8-27b`, D40), served by vLLM on an approved Livepeer
-  orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a reply hits
-  the output limit. With a model that can think: a collapsible **Thinking** block and a per-conversation
-  thinking level (D35).
+- Chat with Qwen3.8-27B (the network app `blueclaw/chat/qwen3.8-27b`, D40), served by vLLM on an approved
+  Livepeer orchestrator. Markdown replies, code blocks, a stop button, and **Continue generating** when a
+  reply hits the output limit. With a model that can think: a collapsible **Thinking** block and a
+  per-conversation thinking level (D35).
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price
-  (ChatLPT's own, $0.05 per megapixel) and the network cost.
+  (one flat price per picture, $0.005, D41) and the network cost.
 - Under each reply: prompt, completion and reasoning tokens; **retail** cost from Alibaba Cloud's
-  Qwen list prices, with a minimum for the time a reply took (D40); **wholesale** cost from the engine once Batteries reports it.
+  Qwen list prices; **wholesale** cost from the engine once Batteries reports it.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
-- **From other apps:** ask ChatLPT from Claude Code, ChatGPT or another MCP app, signed in with a company
-  account, with the same history and prices (D39, [setup](docs/RELIABILITY.md#use-from-mcp-apps)).
 - A minimal admin page: per-user tokens, retail, wholesale and margin.
 
 The full spec, with phase 2, is [docs/product-specs/chatlpt.md](docs/product-specs/chatlpt.md).
@@ -80,10 +78,9 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
 | builder-core is pinned to `releases/m4` at `c180610` (persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
-| Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date, and at least $0.0003 per reply | D4, D38 |
-| A customer always pays more than the network asks; a runner whose price is not safely below ours is not used | D38 |
+| Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
-| One approved orchestrator, `ai1`, runs the chat app today | D8, D36 |
+| One approved orchestrator runs the chat app today | D8, D40 |
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
 | SQLite for the app and the embedded engine | D11 |
 | The context window is read from the model (`max_model_len`), not configured | D14 |
@@ -100,7 +97,7 @@ Browser ──session cookie──▶ chatlpt (FastAPI + static React)
                               └─ embedded livepeer-builder (streaming branch, D2)
                                    ├─ store: SQLite  livepeer-builder.db
                                    ├─▶ node remote signer ──webhook──▶ Clearinghouse Batteries
-                                   └─▶ orchestrators running `blueclaw/chat/qwen3.8-27b` (vLLM)
+                                   └─▶ orchestrators running the app `chat` (vLLM)
 ```
 
 A reply: the route authenticates the session, the chat service builds the message list within the
@@ -197,7 +194,6 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
-| `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps) |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
 | `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
 

@@ -1,14 +1,12 @@
 """Routes: health, accounts, CSRF, conversations, the SSE reply, usage and admin."""
 
 import json
-from decimal import Decimal
 
 import httpx
 
-from chatlpt.contracts import ReplyChunk, ToolCall
 from chatlpt.runtime import Application
 from chatlpt.testing import ScriptedBackend
-from tests.http.conftest import drawing, signup
+from tests.http.conftest import signup
 
 
 async def test_health_without_engine_is_honest(client: httpx.AsyncClient) -> None:
@@ -53,7 +51,8 @@ async def test_conversation_lifecycle_and_sse_reply(
         frames = (await stream.aread()).decode().strip().split("\n\n")
     events = [json.loads(frame.split("\ndata: ", 1)[1]) for frame in frames]
     assert [e["type"] for e in events] == ["start", "content", "done"]
-    assert Decimal(events[-1]["message"]["retail"]["amount"]) == Decimal("0.0003")  # the minimum (D38)
+    # 12 prompt * $0.50/M + 6 completion * $3.00/M = $0.000024
+    assert events[-1]["message"]["retail"]["amount"] == "0.000024"
     assert events[-1]["message"]["wholesale"]["status"] == "pending"
     detail = await client.get(f"/api/conversations/{conversation_id}")
     assert detail.status_code == 200
@@ -84,8 +83,7 @@ async def test_model_endpoint_reports_availability_and_prices(
 ) -> None:
     await signup(client, "alice@example.com")
     model = await client.get("/api/model")
-    assert model.json()["chat_available"] and model.json()["prices"]["minimum_per_reply"] == "0.0003"
-    assert model.json()["prices"]["minimum_per_second"] == "0.00005"
+    assert model.json()["chat_available"] and model.json()["prices"]["input_per_m"] == "0.50"
     backend.available = (False, "stale discovery")
     assert (await client.get("/api/model")).json()["reason"] == "stale discovery"
 
@@ -158,7 +156,41 @@ async def test_patch_thinking_and_continue_route(client: httpx.AsyncClient, back
 async def test_image_route_serves_the_owner_only(
     client: httpx.AsyncClient, application, backend: ScriptedBackend, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
-    drawing(application, tmp_path)
+    from datetime import timedelta
+
+    from chatlpt.adapters.images import LocalImageFiles
+    from chatlpt.contracts import ReplyChunk, ToolCall
+    from chatlpt.services.images import ImageService
+    from chatlpt.testing import ScriptedImageBackend, StaticImagePrices
+
+    class FetchFromMock:
+        """LocalImageFiles with the fetch replaced: no network in tests."""
+
+        def __init__(self) -> None:
+            self.inner = LocalImageFiles(tmp_path / "images")
+
+        async def fetch(self, url: str) -> bytes:
+            return b"\xff\xd8\xffJPEG"
+
+        def save(self, image_id, content_type, data):  # type: ignore[no-untyped-def]
+            return self.inner.save(image_id, content_type, data)
+
+        def path(self, relative: str) -> str:
+            return self.inner.path(relative)
+
+        def delete(self, relative: str) -> None:
+            self.inner.delete(relative)
+
+    application.images = ImageService(
+        ScriptedImageBackend(),
+        FetchFromMock(),
+        application.store,
+        application.store,
+        StaticImagePrices(),
+        application.clock,
+        retention=timedelta(days=30),
+    )
+    application.chat._images = application.images
     await signup(client, "alice@example.com")
     conversation_id = (await client.post("/api/conversations")).json()["id"]
     model = (await client.get("/api/model")).json()

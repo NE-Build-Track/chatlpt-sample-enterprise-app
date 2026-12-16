@@ -125,8 +125,6 @@ export const PriceTable = z.object({
   output_per_m: z.string(),
   cached_input_per_m: z.string().nullable(),
   thinking_output_per_m: z.string().nullable(),
-  minimum_per_reply: z.string(),
-  minimum_per_second: z.string(),
   source_url: z.string(),
   observed_at: z.string(),
 });
