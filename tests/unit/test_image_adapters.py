@@ -50,12 +50,14 @@ async def test_local_files_fetch_save_path_delete(tmp_path: Path) -> None:
 
 def test_image_price_table_loads_and_missing_file_fails() -> None:
     table = FileImagePriceSource(ROOT / "config" / "pricing" / "fal-flux-schnell.json").table()
-    assert str(table.price_per_unit) == "0.003" and table.unit == "megapixel"
+    assert str(table.price_per_unit) == "0.003" and table.unit == "picture"
     with pytest.raises(InvalidRequest):
         FileImagePriceSource(ROOT / "config" / "pricing" / "nope.json")
     klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)
     assert klein.model == "fal-ai/flux-2/klein/4b"
-    assert str(klein.price_per_unit) == "0.005" and klein.unit == "megapixel"  # fal's list price
+    assert (
+        str(klein.price_per_unit) == "0.005" and klein.unit == "picture"
+    )  # fal's list price, one per picture
 
 
 IMAGE_RUNNER = runner(IMAGE_APP, url="https://ai1/app", orchestrator_url="https://ai1:8936")
