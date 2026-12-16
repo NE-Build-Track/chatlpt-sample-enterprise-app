@@ -2,11 +2,14 @@
 
 from uuid import UUID
 
+from chatlpt.contracts import JobFailure
+
 
 class AppError(Exception):
     """Base error."""
 
     status_code = 500
+    failure: JobFailure | None = None  # what the engine said of it, when an engine job is what failed
 
 
 class NotAuthenticated(AppError):
@@ -55,6 +58,7 @@ class ChatUnavailable(AppError):
     """No ready runner, the engine is not configured, or payment was refused everywhere (503)."""
 
     status_code = 503
+    failure = JobFailure(category="capacity", recovery="retry")  # unless the engine said otherwise
 
     def __init__(self, message: str, retry_after_s: int = 10) -> None:
         super().__init__(message)

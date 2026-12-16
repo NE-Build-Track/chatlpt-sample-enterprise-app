@@ -9,12 +9,15 @@ from typing import Protocol
 from uuid import UUID
 
 from chatlpt.contracts import (
+    BackgroundPicture,
     ChatParams,
     ChatTurn,
     Conversation,
+    EngineJob,
     GeneratedImage,
     ImagePriceTable,
     IssuerIdentity,
+    Job,
     Message,
     ModelInfo,
     NetworkTotals,
@@ -149,6 +152,8 @@ class ConversationStore(Protocol):
     async def get_message(self, message_id: UUID) -> Message | None: ...
 
     async def list_messages(self, conversation_id: UUID) -> list[Message]: ...
+
+    async def end_streaming(self, error: str) -> int: ...  # every reply still "streaming" is now uncertain
 
 
 # -- the two books ----------------------------------------------------------------------------------
@@ -364,7 +369,65 @@ class VoicePriceSource(Protocol):
     def table(self) -> VoicePriceTable: ...
 
 
+# -- jobs in every mode (plan 12, D44) -------------------------------------------------------------------
+
+
+class PictureJobs(Protocol):
+    """Pictures as the engine's async jobs: asked for now, read back later by id."""
+
+    def ready(self) -> tuple[bool, str | None]: ...
+
+    async def submit(self, user_id: UUID, prompt: str, operation_ref: str) -> EngineJob:
+        """Queue it and return. ChatUnavailable: the engine did not take it, and its ``failure`` says whether
+        trying again can help. ReplyFailed: the engine will never take it."""
+        ...
+
+    async def find(self, user_id: UUID, operation_ref: str, since: datetime) -> EngineJob | None:
+        """The job the engine has under this reference, created since then."""
+        ...
+
+    async def get(self, user_id: UUID, job_id: UUID) -> EngineJob: ...  # NotFound: no record of it
+
+    async def picture(self, user_id: UUID, job_id: UUID) -> ImageResult:
+        """The stored result of a succeeded job. NotFound: no longer kept. ReplyFailed: no usable picture."""
+        ...
+
+    async def cancel(self, user_id: UUID, job_id: UUID) -> EngineJob: ...  # Conflict: it has started
+
+
+class BackgroundPictureStore(Protocol):
+    async def add_background(self, picture: BackgroundPicture) -> None: ...
+
+    async def get_background(self, picture_id: UUID) -> BackgroundPicture | None: ...
+
+    async def open_backgrounds(self) -> list[BackgroundPicture]: ...  # not ended, oldest first
+
+    async def update_background(self, picture: BackgroundPicture) -> None: ...  # nothing once it has ended
+
+    async def end_background(self, picture: BackgroundPicture, record: UsageRecord | None) -> bool:
+        """Keep an ended picture and its ledger row, if it has one, together: both or neither. False, and
+        nothing written, when it had ended already: a picture is charged once."""
+        ...
+
+    async def backgrounds_to_expire(self, cutoff: datetime) -> list[BackgroundPicture]: ...
+
+    async def expire_background(self, picture_id: UUID, at: datetime) -> None: ...
+
+
+class JobHistory(Protocol):
+    """A user's work in every mode, from the tables that hold it. Work whose chat was deleted is listed from
+    the ledger."""
+
+    async def list_jobs(
+        self, user_id: UUID, limit: int, before: tuple[datetime, UUID] | None = None
+    ) -> list[Job]: ...  # newest first by (created_at, id)
+
+    async def find_job(self, user_id: UUID, record_id: UUID) -> Job | None: ...  # another user's is None
+
+
 class AppStore(
+    BackgroundPictureStore,
+    JobHistory,
     UserStore,
     IssuerLinkStore,
     ConversationStore,

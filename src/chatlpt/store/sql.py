@@ -28,6 +28,7 @@ from chatlpt.contracts import (
 from chatlpt.errors import Conflict
 from chatlpt.store import rows as r
 from chatlpt.store import schema as t
+from chatlpt.store.jobs import SqlJobs
 from chatlpt.store.migrate import upgrade
 
 
@@ -46,7 +47,7 @@ def create_engine(url: str) -> AsyncEngine:
     return engine
 
 
-class SqlStore:
+class SqlStore(SqlJobs):
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
 

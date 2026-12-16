@@ -26,9 +26,11 @@ from livepeer_builder import (
     Money,
     OperationConflict,
     OperationInProgress,
+    ProviderUnavailable,
 )
 from livepeer_builder.api import PaymentsAdminApi
 
+from chatlpt.contracts import JobFailure
 from chatlpt.errors import ChatUnavailable
 
 _LOG = logging.getLogger(__name__)
@@ -102,7 +104,10 @@ class EngineActors:
                 "allotment failed",
                 extra={"event": "engine.allot_failed", "user_id": str(user_id), "error": type(exc).__name__},
             )
-            raise ChatUnavailable(f"ChatLPT could not set up your network allowance: {exc}") from exc
+            refused = ChatUnavailable(f"ChatLPT could not set up your network allowance: {exc}")
+            waits = isinstance(exc, ProviderUnavailable)  # anything else is an answer, and an admin's to mend
+            refused.failure = JobFailure(category="payment", recovery="retry" if waits else "admin")
+            raise refused from exc
         _LOG.info(
             "user allotted",
             extra={

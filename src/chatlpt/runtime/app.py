@@ -35,6 +35,7 @@ from chatlpt.protocols import (
     ModelMetadataSource,
     OAuthProvider,
     PasswordHasher,
+    PictureJobs,
     PriceSource,
     VoiceBackend,
     VoicePriceSource,
@@ -43,11 +44,13 @@ from chatlpt.runtime.engine import build_engine
 from chatlpt.runtime.mcp import McpHost, check_mcp
 from chatlpt.services.admin import AdminService
 from chatlpt.services.auth import AuthService
+from chatlpt.services.background import BackgroundPictures
 from chatlpt.services.billing import BillingService
 from chatlpt.services.chat import ChatService
 from chatlpt.services.context import ContextService
 from chatlpt.services.conversations import ConversationService
 from chatlpt.services.images import ImageService
+from chatlpt.services.jobs import JobService
 from chatlpt.services.limits import AttemptLimiter
 from chatlpt.services.links import LinkService
 from chatlpt.services.network import NetworkCostService
@@ -156,6 +159,7 @@ class Application:
         image_backend: ImageBackend | None = None,
         image_files: ImageFiles | None = None,
         image_prices: ImagePriceSource | None = None,
+        picture_jobs: PictureJobs | None = None,
         voice_backend: VoiceBackend | None = None,
         voice_prices: VoicePriceSource | None = None,
         mcp: McpHost | None = None,
@@ -193,15 +197,14 @@ class Application:
         # production passes both; tests may rely on the defaults (local images dir, committed price table)
         image_files = image_files or LocalImageFiles(Path(settings.images_dir))
         image_prices = image_prices or FileImagePriceSource(Path(settings.image_pricing_file))
+        retention = timedelta(days=settings.image_retention_days)
         self.images = ImageService(
-            image_backend,
-            image_files,
-            store,
-            store,
-            image_prices,
-            clock,
-            retention=timedelta(days=settings.image_retention_days),
+            image_backend, image_files, store, store, image_prices, clock, retention=retention
         )
+        self.background = BackgroundPictures(
+            picture_jobs, store, image_files, image_prices, clock, retention=retention
+        )
+        self.jobs = JobService(store)
         self.chat = ChatService(
             store,
             store,
@@ -295,6 +298,7 @@ class Application:
         metadata: ModelMetadataSource | None = None
         chat_model_source: ModelMetadataSource | None = None
         image_backend: ImageBackend | None = None
+        picture_jobs: PictureJobs | None = None
         voice_backend: VoiceBackend | None = None
         mcp: McpHost | None = None
         issuer: IssuerAccounts | None = None
@@ -302,6 +306,7 @@ class Application:
             from chatlpt.adapters.engine import BufferedEngineChat, StreamingEngineChat
             from chatlpt.adapters.engine_actors import EngineActors
             from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
+            from chatlpt.adapters.engine_jobs import EnginePictureJobs
             from chatlpt.adapters.engine_voice import EngineVoice
 
             built_engine, metadata = built
@@ -311,9 +316,12 @@ class Application:
             actors = EngineActors(
                 built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
             )
+            image_class = EngineOpenAIImages if settings.image_api == "openai" else EngineImages
+            images = image_class(engine, actors, app=settings.image_app)
+            # with tools off no picture is offered; one asked for before that is still collected
+            picture_jobs = EnginePictureJobs(engine, actors, images)
             if settings.tools_enabled:
-                images = EngineOpenAIImages if settings.image_api == "openai" else EngineImages
-                image_backend = images(engine, actors, app=settings.image_app)
+                image_backend = images
             if settings.voice_enabled:
                 voice_backend = EngineVoice(engine, actors, app=settings.voice_app)
             adapter = StreamingEngineChat if engine.jobs.streaming is not None else BufferedEngineChat
@@ -346,6 +354,7 @@ class Application:
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
             image_prices=image_prices,
+            picture_jobs=picture_jobs,
             voice_backend=voice_backend,
             voice_prices=voice_prices,
             mcp=mcp,
@@ -367,8 +376,13 @@ class Application:
             await self.voice.reconcile()  # calls a previous process left: closed and ended as abandoned
         except Exception:
             _LOG.exception("voice reconcile failed", extra={"event": "voice.reconcile_failed"})
+        try:
+            await self.chat.reconcile()  # replies a previous process was writing
+        except Exception:
+            _LOG.exception("chat reconcile failed", extra={"event": "chat.reconcile_failed"})
         self._stop.clear()
         self._tasks = [
+            asyncio.create_task(self.background.run(), name="background-pictures"),
             asyncio.create_task(self._retention_loop(), name="image-retention"),
             asyncio.create_task(self._above_retail_loop(), name="above-retail"),
         ]
@@ -405,6 +419,7 @@ class Application:
         while not self._stop.is_set():
             try:
                 await self.images.expire_old()
+                await self.background.expire_old()
             except Exception:
                 _LOG.exception("image retention failed", extra={"event": "images.retention_crashed"})
             with contextlib.suppress(asyncio.TimeoutError, TimeoutError):

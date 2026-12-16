@@ -48,3 +48,8 @@ The same day `chat` and `text-to-image` became the app's defaults (D36, D37). La
 that the Qwen2.5-7B server had been stopped by accident, while the clearinghouse's list still offered `chat`; the
 default went back to `blueclaw/chat/qwen3.8-27b`, now on `open-pool` (D40).
 One paid reply for each of two tenants followed ([evidence](evidence/2026-12-14-enterprise-worker.md#chat-ran-on-15-december)).
+
+**2026-12-16**, a paid chat reply ran on `open-pool` ($0.000139). `ai1` refused two `text-to-image` requests from a payer
+with a deposit of 0.2188 ETH and a reserve of 0.12 ETH, before payment: 400 `quote cannot be paid within ticket EV and
+funding limits`, which livepeer/node has answered since v1.0.11. Whether its ticket limits or the reserve it could still count on
+was the reason is only in its own configuration.

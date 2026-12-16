@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from chatlpt.contracts import (
+    BackgroundPicture,
     ChatParams,
     ChatTurn,
     Conversation,
@@ -30,6 +31,7 @@ from chatlpt.contracts import (
     WholesaleCost,
 )
 from chatlpt.errors import AppError, Conflict, NotFound
+from chatlpt.testing.jobs import MemoryJobs
 
 
 class FixedClock:
@@ -263,7 +265,7 @@ class MemoryImageFiles:
         self.files.pop(relative, None)
 
 
-class MemoryStore:
+class MemoryStore(MemoryJobs):
     """The AppStore in dictionaries. Passes the same contract tests as SqlStore (tests/store)."""
 
     def __init__(self) -> None:
@@ -277,6 +279,7 @@ class MemoryStore:
         self.records: dict[UUID, UsageRecord] = {}
         self.models: dict[str, ModelInfo] = {}
         self.calls: dict[UUID, VoiceCall] = {}
+        self.backgrounds: dict[UUID, BackgroundPicture] = {}
 
     async def close(self) -> None:
         return None

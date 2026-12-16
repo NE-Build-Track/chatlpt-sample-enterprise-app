@@ -9,6 +9,8 @@ import ast
 import re
 from pathlib import Path
 
+from livepeer_builder import EngineSettings
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "chatlpt"
 ENV_NAMES = {"environ", "environb", "getenv", "getenvb", "putenv", "unsetenv"}
 ALLOWED = {SRC / "config.py"}
@@ -52,3 +54,14 @@ def test_the_env_example_has_no_comment_after_an_empty_setting() -> None:
     example = Path(__file__).resolve().parents[2] / "deploy" / ".env.example"
     wrong = [line for line in example.read_text().splitlines() if re.match(r"[A-Z_]+=\s+#", line)]
     assert not wrong, f"move each comment to the line above its setting in deploy/.env.example: {wrong}"
+
+
+def test_compose_gives_the_engine_time_to_stop() -> None:
+    """Docker kills a container 10 s after asking it to stop. The engine waits longer for work already paid."""
+    compose = Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml"
+    grace = re.search(r"^    stop_grace_period: (\d+)s$", compose.read_text(), re.MULTILINE)
+    waits = ("stream_drain_timeout_s", "session_drain_timeout_s", "async_drain_timeout_s")
+    needed = sum(EngineSettings.model_fields[name].default for name in waits)
+    assert grace is not None and int(grace[1]) > needed, (
+        f"set chatlpt's stop_grace_period in deploy/compose.yaml to more than the engine's {needed:.0f} s"
+    )

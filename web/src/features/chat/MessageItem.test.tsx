@@ -26,7 +26,7 @@ const show = (fields: Record<string, unknown> = {}) =>
 describe("what a user sees of a reply's cost (D42)", () => {
   it("is what they pay, and nothing the network charged, even if a server sent it", () => {
     const { container } = show({ wholesale: { status: "delivered", amount: { amount: "0.0777", currency: "USD" } } });
-    expect(screen.getByText("$0.0000510")).toBeInTheDocument();
+    expect(screen.getByText("$0.000051")).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/network|0\.0777/i);
   });
 

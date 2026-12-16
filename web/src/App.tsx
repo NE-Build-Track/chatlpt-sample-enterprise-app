@@ -7,6 +7,8 @@ import { SignupPage } from "@/features/auth/SignupPage";
 import { ClaimPage } from "@/features/auth/ClaimPage";
 import { AdminPage } from "@/features/admin/AdminPage";
 import { ConnectPage } from "@/features/connect/ConnectPage";
+import { JobPage } from "@/features/jobs/JobPage";
+import { JobsPage } from "@/features/jobs/JobsPage";
 import { RequireUser } from "@/features/auth/RequireUser";
 
 export const router = createBrowserRouter([
@@ -25,6 +27,8 @@ export const router = createBrowserRouter([
       { path: "c/:conversationId", element: <ChatPage /> },
       { path: "admin", element: <AdminPage /> },
       { path: "connect", element: <ConnectPage /> },
+      { path: "jobs", element: <JobsPage /> },
+      { path: "jobs/:jobId", element: <JobPage /> },
     ],
   },
 ]);

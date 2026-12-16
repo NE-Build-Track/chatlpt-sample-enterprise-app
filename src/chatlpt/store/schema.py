@@ -84,6 +84,8 @@ messages = Table(
     Column("error", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("voice_call_id", String(ID), nullable=True),
+    Column("failure_category", String(32), nullable=True),
+    Column("failure_recovery", String(32), nullable=True),
     Index("ix_messages_conversation_created", "conversation_id", "created_at"),
 )
 
@@ -95,7 +97,7 @@ usage_records = Table(
     Column("message_id", String(ID), primary_key=True),  # the record key: message id or image id
     Column("kind", String(8), nullable=False, server_default="chat"),
     Column("user_id", String(ID), nullable=False),
-    Column("conversation_id", String(ID), nullable=False),
+    Column("conversation_id", String(ID), nullable=True),  # a picture may be asked for outside a chat (D44)
     Column("job_id", String(ID), nullable=True),
     Column("prompt_tokens", Integer, nullable=False),
     Column("completion_tokens", Integer, nullable=False),
@@ -149,6 +151,34 @@ voice_calls = Table(
     Column("ended_at", DateTime(timezone=True), nullable=True),
     Index("ix_voice_calls_user", "user_id", "created_at"),
     Index("ix_voice_calls_state", "state"),
+)
+
+# Pictures drawn by async jobs (D44). ``ended_at`` is set once, in the transaction that writes the ledger row.
+background_pictures = Table(
+    "background_pictures",
+    metadata,
+    Column("id", String(ID), primary_key=True),
+    Column("user_id", String(ID), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("prompt", Text, nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("asks", Integer, nullable=False),
+    Column("asked_at", DateTime(timezone=True), nullable=False),
+    Column("job_id", String(ID), nullable=True),
+    Column("price_usd", String(DEC), nullable=False),
+    Column("retail_usd", String(DEC), nullable=True),
+    Column("failure_category", String(32), nullable=True),
+    Column("failure_recovery", String(32), nullable=True),
+    Column("failure_message", Text, nullable=True),
+    Column("path", String(255), nullable=True),
+    Column("content_type", String(64), nullable=True),
+    Column("width", Integer, nullable=True),
+    Column("height", Integer, nullable=True),
+    Column("expired_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("ended_at", DateTime(timezone=True), nullable=True),
+    Index("ix_background_pictures_user", "user_id", "created_at"),
+    Index("ix_background_pictures_ended", "ended_at"),
 )
 
 model_info = Table(

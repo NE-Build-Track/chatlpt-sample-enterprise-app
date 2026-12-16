@@ -25,7 +25,7 @@ def _dec(value: Any) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
-def _uuid(value: Any) -> UUID | None:
+def uuid_or_none(value: Any) -> UUID | None:
     return None if value is None else UUID(str(value))
 
 
@@ -33,7 +33,7 @@ def _text_id(value: UUID | None) -> str | None:
     return None if value is None else str(value)
 
 
-def _money(value: Any) -> Money | None:
+def money_or_none(value: Any) -> Money | None:
     amount = _dec(value)
     return None if amount is None else Money(amount=amount, currency="USD")
 
@@ -86,7 +86,7 @@ def message_from(row: Mapping[Any, Any], images: Sequence[GeneratedImage] = ()) 
         job_id=None if row["job_id"] is None else UUID(row["job_id"]),
         orchestrator_url=row["orchestrator_url"],
         usage=usage_from(row),
-        retail=_money(row["retail_usd"]),
+        retail=money_or_none(row["retail_usd"]),
         finish_reason=row["finish_reason"],
         continues_message_id=None
         if row["continues_message_id"] is None
@@ -94,6 +94,8 @@ def message_from(row: Mapping[Any, Any], images: Sequence[GeneratedImage] = ()) 
         dropped_turns=row["dropped_turns"],
         error=row["error"],
         voice_call_id=None if row["voice_call_id"] is None else UUID(row["voice_call_id"]),
+        failure_category=row["failure_category"],
+        failure_recovery=row["failure_recovery"],
         created_at=utc(row["created_at"]),
     )
 
@@ -125,6 +127,8 @@ def message_values(message: Message) -> dict[str, Any]:
         "dropped_turns": message.dropped_turns,
         "error": message.error,
         "voice_call_id": None if message.voice_call_id is None else str(message.voice_call_id),
+        "failure_category": message.failure_category,
+        "failure_recovery": message.failure_recovery,
         "created_at": message.created_at,
     }
 
@@ -151,9 +155,9 @@ def image_from(row: Mapping[Any, Any]) -> GeneratedImage:
         seed=row["seed"],
         content_type=row["content_type"],
         size_bytes=row["size_bytes"],
-        job_id=_uuid(row["job_id"]),
+        job_id=uuid_or_none(row["job_id"]),
         orchestrator_url=row["orchestrator_url"],
-        retail=_money(row["retail_usd"]),
+        retail=money_or_none(row["retail_usd"]),
         expired=row["expired_at"] is not None,
         created_at=utc(row["created_at"]),
     )
@@ -188,7 +192,7 @@ def usage_record_from(row: Mapping[Any, Any]) -> UsageRecord:
         message_id=UUID(row["message_id"]),
         kind=row["kind"] or "chat",
         user_id=UUID(row["user_id"]),
-        conversation_id=UUID(row["conversation_id"]),
+        conversation_id=uuid_or_none(row["conversation_id"]),
         job_id=None if row["job_id"] is None else UUID(row["job_id"]),
         usage=usage,
         retail=Money(amount=Decimal(row["retail_usd"]), currency="USD"),
@@ -201,7 +205,7 @@ def usage_record_values(record: UsageRecord) -> dict[str, Any]:
         "message_id": str(record.message_id),
         "kind": record.kind,
         "user_id": str(record.user_id),
-        "conversation_id": str(record.conversation_id),
+        "conversation_id": _text_id(record.conversation_id),
         "job_id": None if record.job_id is None else str(record.job_id),
         "prompt_tokens": record.usage.prompt_tokens,
         "completion_tokens": record.usage.completion_tokens,
@@ -232,7 +236,7 @@ def voice_call_from(row: Mapping[Any, Any]) -> VoiceCall:
         max_duration_s=row["max_duration_s"],
         voice=row["voice"],
         first_audio_ms=row["first_audio_ms"],
-        retail=_money(row["retail_usd"]),
+        retail=money_or_none(row["retail_usd"]),
         created_at=utc(row["created_at"]),
         live_at=None if row["live_at"] is None else utc(row["live_at"]),
         ended_at=None if row["ended_at"] is None else utc(row["ended_at"]),

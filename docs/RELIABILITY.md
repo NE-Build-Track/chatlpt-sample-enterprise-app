@@ -96,7 +96,9 @@ claude mcp login chatlpt
 
 Two SQLite files on the `/data` volume: `chatlpt.db` and `livepeer-builder.db`, both in WAL mode.
 The network book lives only in `livepeer-builder.db` (D29): back both up together, and keep the
-engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network cost.
+engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network cost. The exception is
+`LPB_RETENTION_RESULTS_DAYS` (default 7): how long the engine keeps a background picture's answer. ChatLPT
+collects it within seconds, so it matters only when ChatLPT is down for longer than that.
 Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrations run at startup
 (`CHATLPT_AUTO_MIGRATE`, default on) or explicitly with `chatlpt migrate`.
 
@@ -115,6 +117,30 @@ Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev datab
 jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
 The pin's migration head is still `0022`.
 
+### Background pictures and restarts
+
+A background picture (D44) is settled by a loop that works only from ChatLPT's row and the engine's job. What a
+stop or a crash leaves, and what the next start does:
+
+| Stopped | Left behind | At the next start | Paid to the network | Charged to the user |
+| --- | --- | --- | --- | --- |
+| before the engine was asked | a row with no job id, and nothing at the engine | it is asked for now | once | once |
+| after the engine took it, before ChatLPT kept the job's id | the same row, and a job under its reference | the job is found by the reference, not asked for again | once | once |
+| while it waited or was drawn | both records | the engine goes on with a waiting job. One that was being drawn ends `uncertain` if it may have been paid for, and is never drawn again | at most once | only if it succeeded |
+| after it was drawn, before the file was written | the engine's stored result | the result is read and stored | once | once |
+| after the file was written, before the charge | a file, and an open row | the same file is written again, then it is charged | once | once |
+| after the charge | an ended row and its ledger row, written together | nothing: an ended row is never looked at again | once | once |
+
+"Once" is per ask: the default picture app refuses some first requests (T13), and is then asked once more. Both are
+paid to the network, and the user is charged for one picture.
+
+Log events: `background.asked`, `background.waiting` (the engine could not take it; asked again for ten minutes),
+`background.asked_again`, `background.ended`, and `background.settle_failed` (ChatLPT's own failure, such as a full
+disk; tried again every 30 seconds until it works).
+
+A stop: compose gives ChatLPT 90 seconds (`stop_grace_period`), as the engine waits up to 30 for a picture being drawn
+and as long again for open replies. Give any other host at least as long. Work still running then is cut off, as above.
+
 ## Failure modes a user can see
 
 | What happened | What the UI says |
@@ -123,6 +149,10 @@ The pin's migration head is still `0022`.
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
 | Timeout after payment | The reply is marked uncertain and the user is not charged; what the network charged counts as failed network spend on the admin page. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
+| ChatLPT stops while a reply is being written, and cannot finish it | At the next start the reply is marked uncertain and is not charged (`chat.cut_off`). |
+| A background picture fails | Its page says what it was about, what that means and what to do, from the engine's `category` and `recovery`. It is not charged. |
+| The orchestrator would not be paid ("quote cannot be paid within ticket EV and funding limits") | "It could not be paid for", and to tell an admin. Nothing was paid or charged, and it is not asked again. Check the payer's deposit and reserve, and ask the orchestrator's operator about its ticket limits. |
+| A background picture's result is gone | "The result was lost." It is not charged; what the network charged counts as network spend on the admin page. |
 | Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
 | Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |
 | Voice: the call reaches its cap, or today's voice time | Ends `max_duration` or `quota`; silence counts. |

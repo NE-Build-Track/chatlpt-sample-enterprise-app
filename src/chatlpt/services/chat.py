@@ -253,6 +253,7 @@ class ChatService:
                     "state": "uncertain" if error.uncertain else "failed",
                     "error": str(error),
                     "job_id": error.job_id,  # its network cost is read from the engine like any other (D29)
+                    **_said(error),
                 }
             )
             await self._store.update_message(failed)
@@ -265,9 +266,9 @@ class ChatService:
                 },
             )
             raise
-        except ChatUnavailable:
+        except ChatUnavailable as error:
             await self._store.update_message(
-                placeholder.model_copy(update={"state": "failed", "error": "unavailable"})
+                placeholder.model_copy(update={"state": "failed", "error": "unavailable", **_said(error)})
             )
             raise
 
@@ -292,7 +293,7 @@ class ChatService:
                     yield ReplyEvent(type="image", image=image)
             except AppError as error:
                 failed = placeholder.model_copy(
-                    update={"state": "failed", "error": str(error), "images": tuple(images)}
+                    update={"state": "failed", "error": str(error), "images": tuple(images), **_said(error)}
                 )
                 await self._store.update_message(failed)
                 raise
@@ -354,17 +355,43 @@ class ChatService:
         return queue
 
     async def _drive(self, events: AsyncIterator[ReplyEvent], queue: ReplyQueue) -> None:
+        writing: UUID | None = None  # the reply being written: its row says "streaming" until it ends
         try:
             async for event in events:
+                if event.type in ("start", "done"):
+                    writing = event.message.id if event.type == "start" and event.message else None
                 queue.put_nowait(event)
         except AppError as error:
             retry = getattr(error, "retry_after_s", None)
+            await self._cut_off(writing)
             queue.put_nowait(ReplyEvent(type="error", error=str(error), retry_after_s=retry))
         except Exception:
             _LOG.exception("reply crashed", extra={"event": "chat.reply_crashed"})
+            await self._cut_off(writing)
             queue.put_nowait(ReplyEvent(type="error", error="the reply failed unexpectedly"))
         finally:
             queue.put_nowait(None)
+
+    async def _cut_off(self, message_id: UUID | None) -> None:
+        """End a reply whose failure the pipeline did not record: nobody will write it any more."""
+        try:
+            message = None if message_id is None else await self._store.get_message(message_id)
+            if message is not None and message.state == "streaming":
+                await self._store.update_message(
+                    message.model_copy(
+                        update={"state": "uncertain", "error": "the reply failed unexpectedly"}
+                    )
+                )
+        except Exception:  # the person is still told; the next start ends the row (``reconcile``)
+            _LOG.exception("cut-off reply not recorded", extra={"event": "chat.cut_off_failed"})
+
+    async def reconcile(self) -> int:
+        """At startup: a reply a previous process was writing when it stopped has no writer. What it cost the
+        network is in the engine; the user is not charged."""
+        left = await self._store.end_streaming("ChatLPT restarted while this reply was being written")
+        if left:
+            _LOG.warning("replies cut off", extra={"event": "chat.cut_off", "count": left})
+        return left
 
     async def _finish(
         self,
@@ -432,3 +459,12 @@ class ChatService:
         """Wait for in-flight replies (shutdown)."""
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
+
+
+def _said(error: AppError) -> dict[str, str | None]:
+    """What the engine said of a failure, for the job's page (D44)."""
+    said = error.failure
+    return {
+        "failure_category": None if said is None else said.category,
+        "failure_recovery": None if said is None else said.recovery,
+    }

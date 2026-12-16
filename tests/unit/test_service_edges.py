@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from chatlpt.contracts import NewMessage, NewUser, ReplyChunk, WholesaleCost
+from chatlpt.contracts import Message, NewMessage, NewUser, ReplyChunk, WholesaleCost
 from chatlpt.errors import AccessDenied, ChatUnavailable, NotFound, ReplyFailed
 from chatlpt.runtime import Application
 from chatlpt.testing import MemoryStore, ScriptedBackend
@@ -12,7 +12,7 @@ from tests.unit.test_chat import collect
 
 
 async def test_unexpected_exception_still_closes_the_queue(
-    application: Application, backend: ScriptedBackend
+    application: Application, store: MemoryStore, backend: ScriptedBackend
 ) -> None:
     user = await application.auth.signup(NewUser(email="a@example.com", password="correct horse"))
     conversation = await application.conversations.create(user)
@@ -23,6 +23,39 @@ async def test_unexpected_exception_still_closes_the_queue(
     backend.open_reply = explode  # type: ignore[method-assign]
     events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
     assert events[-1].type == "error" and events[-1].error == "the reply failed unexpectedly"
+    reply = next(m for m in await store.list_messages(conversation.id) if m.role == "assistant")
+    assert (reply.state, reply.error) == (
+        "uncertain",
+        "the reply failed unexpectedly",
+    )  # never left streaming
+
+
+async def test_the_person_is_told_even_when_the_failure_cannot_be_recorded(
+    application: Application, store: MemoryStore, backend: ScriptedBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await application.auth.signup(NewUser(email="lost@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the database is locked")
+
+    backend.fail_with = ChatUnavailable("payment refused everywhere")
+    monkeypatch.setattr(store, "update_message", broken)
+    monkeypatch.setattr(store, "get_message", broken)
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="hi")))
+    assert events[-1].type == "error" and events[-1].error == "the reply failed unexpectedly"
+
+
+async def test_a_start_survives_replies_that_cannot_be_resolved(
+    application: Application, store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(error: str) -> int:
+        raise RuntimeError("the database is locked")
+
+    await application.stop()
+    monkeypatch.setattr(store, "end_streaming", broken)
+    await application.start()
+    assert (await application.health()).ready
 
 
 async def test_unavailable_raised_by_the_backend_marks_the_placeholder_failed(
@@ -35,6 +68,27 @@ async def test_unavailable_raised_by_the_backend_marks_the_placeholder_failed(
     assert events[-1].type == "error" and events[-1].retry_after_s == 10
     reply = next(m for m in await store.list_messages(conversation.id) if m.role == "assistant")
     assert reply.state == "failed" and reply.error == "unavailable"
+    assert (reply.failure_category, reply.failure_recovery) == ("capacity", "retry")
+
+
+async def test_a_reply_a_restart_cut_off_is_resolved_at_the_next_start(
+    application: Application, store: MemoryStore
+) -> None:
+    user = await application.auth.signup(NewUser(email="cut@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    cut = Message(
+        id=uuid4(),
+        conversation_id=conversation.id,
+        role="assistant",
+        content="",
+        state="streaming",
+        created_at=application.clock.now(),
+    )
+    await store.add_message(cut)
+    await application.stop()
+    await application.start()
+    left = await store.get_message(cut.id)
+    assert left is not None and left.state == "uncertain" and "restarted" in (left.error or "")
 
 
 async def test_report_usage_failure_does_not_lose_the_reply(

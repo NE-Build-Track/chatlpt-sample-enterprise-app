@@ -10,8 +10,9 @@ import pytest
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.http import create_app
 from chatlpt.runtime import Application
+from chatlpt.services.background import BackgroundPictures
 from chatlpt.services.images import ImageService
-from chatlpt.testing import ScriptedImageBackend, StaticImagePrices
+from chatlpt.testing import ScriptedImageBackend, ScriptedPictureJobs, StaticImagePrices
 
 HEADERS = {"x-chatlpt": "1"}
 
@@ -53,3 +54,17 @@ def drawing(app: Application, folder: Path) -> ScriptedImageBackend:
     )
     app.chat._images = app.images
     return backend
+
+
+def drawing_behind(app: Application, folder: Path) -> ScriptedPictureJobs:
+    """Let pictures be asked for in the background, with a scripted engine. The test settles them itself."""
+    engine = ScriptedPictureJobs()
+    app.background = BackgroundPictures(
+        engine,
+        app.store,
+        FetchedPicture(folder / "images"),
+        StaticImagePrices(),
+        app.clock,
+        retention=timedelta(days=30),
+    )
+    return engine
