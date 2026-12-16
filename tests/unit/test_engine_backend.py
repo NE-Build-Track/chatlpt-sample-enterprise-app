@@ -11,6 +11,7 @@ from livepeer_builder import (
     AlreadyAllotted,
     EngineError,
     EngineHealth,
+    EngineSupply,
     Fees,
     JobCost,
     NoCapacity,
@@ -18,9 +19,18 @@ from livepeer_builder import (
     ProviderUnavailable,
     Runner,
 )
-from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
+from livepeer_builder.testing import (
+    Fails,
+    FakeAllocationManager,
+    FakeEngine,
+    Raises,
+    Reply,
+    make_engine,
+    runner,
+)
 
 from chatlpt.adapters.engine import CHAT_PATH, MODELS_PATH, BufferedEngineChat
+from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.contracts import ChatParams, ChatTurn, TokenUsage
 from chatlpt.errors import ChatUnavailable, Conflict, NotFound, ReplyFailed
 from chatlpt.testing import FixedClock
@@ -224,3 +234,31 @@ async def test_an_actor_allotted_by_an_operator_pays_as_it_is() -> None:
     chat = BufferedEngineChat(engine_with(), engine_actors(allotments), FixedClock(), app=APP)
     reply = await chat.open_reply(UUID(int=3), HI, PARAMS, "a")
     assert reply.job_id is not None
+
+
+async def test_a_new_allotment_amount_leaves_everyone_already_allotted_able_to_pay() -> None:
+    """ChatLPT asks again for each user after a restart. The engine's own ledger refuses the reference once
+    the amount differs, and the user keeps the allocation they have."""
+    user = UUID(int=3)
+    async with make_engine() as engine:
+        for amount in ("0.25", "5"):  # a restart with another CHATLPT_USER_ALLOTMENT_USD
+            actors = EngineActors(engine.payments, tenant_id="default", allotment_usd=Decimal(amount))
+            actor = await actors.payer(user)
+        key = await engine.payments.credential(actor)
+        allowance = await engine.payments.read_allowance(key.allocation_id)
+    assert key.token and allowance.granted is not None
+    assert allowance.granted.amount == Decimal("0.25")
+
+
+async def test_an_unfinished_allotment_of_another_amount_is_unavailable() -> None:
+    """It may never have been funded, so the user is not taken as allotted."""
+    provider = FakeAllocationManager()
+    provider.add_grant("default")
+    provider.fail_once("create_key_for_grant", ProviderUnavailable("timed out"))
+    supply = EngineSupply(allocation_manager=provider, grants_manager=provider)
+    async with make_engine(supply=supply) as engine:
+        for amount, refused in (("0.25", "timed out"), ("5", "another request")):
+            actors = EngineActors(engine.payments, tenant_id="default", allotment_usd=Decimal(amount))
+            with pytest.raises(ChatUnavailable, match=refused):
+                await actors.payer(UUID(int=3))
+    assert provider.allocations == {}

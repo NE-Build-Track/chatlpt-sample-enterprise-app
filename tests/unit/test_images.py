@@ -1,4 +1,4 @@
-"""Model-driven images (D25): the tool loop, the image service, pricing by megapixel, retention."""
+"""Model-driven images (D25): the tool loop, the image service, the flat price per picture, retention."""
 
 import json
 from datetime import timedelta
@@ -11,8 +11,15 @@ from chatlpt.contracts import NewMessage, NewUser, ReplyChunk, TokenUsage, ToolC
 from chatlpt.errors import NotFound, ReplyFailed
 from chatlpt.runtime import Application
 from chatlpt.services.history import GENERATE_IMAGE, turns_from
-from chatlpt.services.images import megapixels_billed
-from chatlpt.testing import MemoryImageFiles, MemoryStore, ScriptedBackend, ScriptedImageBackend
+from chatlpt.services.images import ImageService
+from chatlpt.testing import (
+    FixedClock,
+    MemoryImageFiles,
+    MemoryStore,
+    ScriptedBackend,
+    ScriptedImageBackend,
+    StaticImagePrices,
+)
 from tests.unit.test_chat import collect
 
 DRAW = ToolCall(
@@ -34,9 +41,6 @@ def image_files() -> MemoryImageFiles:
 async def app_with_images(
     application: Application, image_backend: ScriptedImageBackend, image_files: MemoryImageFiles
 ) -> Application:
-    from chatlpt.services.images import ImageService
-    from chatlpt.testing import StaticImagePrices
-
     application.images = ImageService(
         image_backend,
         image_files,
@@ -50,10 +54,19 @@ async def app_with_images(
     return application
 
 
-def test_megapixels_round_up() -> None:
-    assert megapixels_billed(1024, 768) == 1
-    assert megapixels_billed(1024, 1024) == 2
-    assert megapixels_billed(512, 512) == 1
+def test_a_picture_costs_its_flat_price_whatever_it_drew() -> None:
+    """D41: one price per picture; the size and the network's cost do not change it."""
+    service = ImageService(
+        ScriptedImageBackend(),
+        MemoryImageFiles(),
+        MemoryStore(),
+        MemoryStore(),
+        StaticImagePrices(),
+        FixedClock(),
+        retention=timedelta(days=30),
+    )
+    assert service.retail().amount == Decimal("0.0075")
+    assert service.retail().amount == Decimal("0.0075")  # the same for any size
 
 
 async def test_the_model_draws_and_captions(
@@ -100,7 +113,9 @@ async def test_the_model_draws_and_captions(
         and image.image_size == "square_hd"
         and (image.width, image.height) == (1024, 768)
     )
-    assert image.retail is not None and image.retail.amount == Decimal("0.003")  # 0.79 MP rounds up to 1
+    assert image.retail is not None and image.retail.amount == Decimal(
+        "0.0075"
+    )  # one picture, one price (D41)
     assert image.wholesale is not None and image.wholesale.status == "pending"  # shown, not stored (D29)
     assert (
         image_files.fetched == [f"https://images.test/{image_backend.calls[0][3] and image.job_id}.jpg"]
@@ -124,7 +139,7 @@ async def test_the_model_draws_and_captions(
         totals.images == 1
         and totals.replies == 2
         and totals.retail.amount
-        == Decimal("0.003")
+        == Decimal("0.0075")
         + app.billing.retail(TokenUsage(prompt_tokens=300, completion_tokens=40), thinking=True).amount
         + app.billing.retail(TokenUsage(prompt_tokens=400, completion_tokens=6), thinking=False).amount
     )

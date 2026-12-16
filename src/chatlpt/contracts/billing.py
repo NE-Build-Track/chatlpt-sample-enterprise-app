@@ -74,7 +74,7 @@ ImageApi = Literal["fal", "openai"]  # the format a picture app speaks (D30)
 
 
 class ImagePriceTable(Contract):
-    """What a customer pays per megapixel for a picture: dated (D25)."""
+    """What a customer pays for one picture: a flat price, dated (D25, D41)."""
 
     app: str  # the runner app whose pictures are sold at this price: ``CHATLPT_IMAGE_APP``
     api: ImageApi  # and the format that app speaks: ``CHATLPT_IMAGE_API``
@@ -82,9 +82,8 @@ class ImagePriceTable(Contract):
     vendor: str
     region: str
     currency: Currency
-    unit: Literal["megapixel"]
+    unit: Literal["picture"]  # one price per picture, whatever it cost the network to draw (D41)
     price_per_unit: Decimal
-    rounding: str
     source_url: str
     observed_at: datetime
 

@@ -7,9 +7,10 @@ This file is a **map**, not a manual. Read the linked documents when a task touc
 **ChatLPT** is a sample enterprise application: a ChatGPT-style chat product built on the
 [livepeer-builder](https://github.com/NE-Build-Track/livepeer-builder-core) engine in **embedded
 mode**. One Python process runs the FastAPI backend, the embedded engine, and serves the React UI.
-It pays Livepeer orchestrators for the app `chat` (Qwen2.5-7B, D36) through a self-hosted remote signer
-and Clearinghouse Batteries, and it keeps two books: **wholesale** network cost from the engine and
-**retail**, what the customer pays: tokens at Alibaba Cloud's Qwen list prices, and ChatLPT's prices for pictures and calls.
+It pays Livepeer orchestrators for the app `blueclaw/chat/qwen3.8-27b` (Qwen3.8-27B, D40) through a
+self-hosted remote signer and Clearinghouse Batteries, and it keeps two books: **wholesale** network cost
+from the engine and **retail**, what the customer pays: tokens at Alibaba Cloud's Qwen list prices, and
+ChatLPT's prices for pictures and calls.
 
 It also exists to show how an enterprise app is built with agents: the repository is the system of
 record, invariants are tests, and plans are artifacts (the harness-engineering approach in

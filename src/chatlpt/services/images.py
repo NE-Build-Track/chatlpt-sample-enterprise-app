@@ -1,9 +1,7 @@
 """Generated images (D25): run the image app, keep the file, write both books, expire old files."""
 
 import logging
-import math
 from datetime import timedelta
-from decimal import Decimal
 from uuid import UUID
 
 from chatlpt.contracts import (
@@ -22,11 +20,6 @@ from chatlpt.utils import new_id
 _LOG = logging.getLogger(__name__)
 SIZES = {"square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"}
 DEFAULT_SIZE = "landscape_4_3"
-
-
-def megapixels_billed(width: int, height: int) -> int:
-    """fal bills by rounding up to the nearest megapixel (docs/references/fal-pricing.md)."""
-    return max(1, math.ceil(width * height / 1_000_000))
 
 
 class ImageService:
@@ -58,11 +51,10 @@ class ImageService:
             return False, "image generation is not configured"
         return self._backend.ready()
 
-    def retail(self, width: int, height: int) -> Money:
+    def retail(self) -> Money:
+        """One price per picture, whatever its size or what the network charged (D41)."""
         table = self._prices.table()
-        return Money(
-            amount=Decimal(megapixels_billed(width, height)) * table.price_per_unit, currency=table.currency
-        )
+        return Money(amount=table.price_per_unit, currency=table.currency)
 
     async def generate(
         self, user: User, conversation: Conversation, message_id: UUID, prompt: str, image_size: str | None
@@ -76,7 +68,7 @@ class ImageService:
         data = result.data if result.data is not None else await self._files.fetch(result.url)
         relative = self._files.save(image_id, result.content_type, data)
         now = self._clock.now()
-        retail = self.retail(result.width, result.height)
+        retail = self.retail()
         image = GeneratedImage(
             id=image_id,
             message_id=message_id,
