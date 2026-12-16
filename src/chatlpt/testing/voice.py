@@ -127,7 +127,7 @@ class FakeClientSocket:
 
 
 class StaticVoicePrices:
-    def __init__(self, per_minute: str = "0.06") -> None:
+    def __init__(self, per_minute: str = "0.08") -> None:
         self._table = VoicePriceTable(
             per_minute=Decimal(per_minute), effective_date="2026-12-08", source="test list price"
         )

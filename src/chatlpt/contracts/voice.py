@@ -58,14 +58,16 @@ class VoiceCall(Contract):
     live_at: datetime | None = None
     ended_at: datetime | None = None
     first_audio_ms: int | None = None  # from the first user turn's end to the first reply audio
-    retail: Money | None = None  # set once the call ended: seconds live x the dated rate
+    retail: Money | None = None  # set once the call ended: ``seconds`` x the dated rate
 
     @property
     def seconds(self) -> int:
-        if self.live_at is None or self.ended_at is None:
+        """The live seconds the customer pays for, and has used of the day. Zero for a call ChatLPT's own
+        crash cut off: nobody knows how long it ran, and it is not the customer's to pay (D32)."""
+        if self.live_at is None or self.ended_at is None or self.ending == "abandoned":
             return 0
         live = round((self.ended_at - self.live_at).total_seconds())
-        return max(0, min(live, self.max_duration_s))  # an abandoned call: its cap at most (T11)
+        return max(0, min(live, self.max_duration_s))
 
 
 class VoicePriceTable(Contract):
