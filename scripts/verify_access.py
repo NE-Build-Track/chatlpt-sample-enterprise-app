@@ -329,7 +329,11 @@ async def check_member(report: Report, site: Site, alice: Person) -> dict[str, A
     tools, _, usage = await mcp_view(site, alice.access_token)
     charged = "retail" in mine and "cost_usd" in usage
     report.check(area, "Sees what she was charged this month, on the website and over MCP", True, charged)
-    named = names_network([me, model, mine, usage])
+    jobs, offer = await alice.web.get("/api/jobs"), await alice.web.get("/api/jobs/pictures")
+    report.check(
+        area, "Her jobs page, and its picture form", [200, 200], [jobs.status_code, offer.status_code]
+    )
+    named = names_network([me, model, mine, usage, jobs.json(), offer.json()])
     report.check(area, "Fields that name a network cost, on the website and over MCP", [], named)
     report.check(area, "MCP tools", OUR_TOOLS, tools)
     report.check(area, "Admin page", 403, await alice.status("GET", "/api/admin/users"))
@@ -378,6 +382,7 @@ async def check_other_tenant(report: Report, site: Site, dave: Person) -> None:
         ("A session", "/api/auth/me"),
         ("The model and its prices", "/api/model"),
         ("Conversations", "/api/conversations"),
+        ("Jobs", "/api/jobs"),
     ):
         report.check(area, what, 401, await dave.status("GET", path))
     report.check(

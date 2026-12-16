@@ -32,6 +32,7 @@ from chatlpt.contracts import (
 )
 from chatlpt.errors import AppError, Conflict, NotFound
 from chatlpt.testing.jobs import MemoryJobs
+from chatlpt.testing.links import MemoryIssuerLinks
 
 
 class FixedClock:
@@ -265,7 +266,7 @@ class MemoryImageFiles:
         self.files.pop(relative, None)
 
 
-class MemoryStore(MemoryJobs):
+class MemoryStore(MemoryJobs, MemoryIssuerLinks):
     """The AppStore in dictionaries. Passes the same contract tests as SqlStore (tests/store)."""
 
     def __init__(self) -> None:
@@ -293,15 +294,14 @@ class MemoryStore(MemoryJobs):
             self.hashes[user.id] = password_hash
 
     async def create_company_user(self, user: User, identity: IssuerIdentity) -> None:
-        if any((k.issuer, k.subject) == (identity.issuer, identity.subject) for _, k in self.issuer_links):
+        if self.issuer_owner(identity.issuer, identity.subject) is not None:
             raise Conflict("that company account already has a user")
         await self.create_user(user, None)
         await self.link_issuer(user.id, identity)
 
     async def user_by_id(self, user_id: UUID | None) -> User | None:
         user = None if user_id is None else self.users.get(user_id)
-        email = max((k.email or "" for owner, k in self.issuer_links if owner == user_id), default="")
-        return user and user.model_copy(update={"company_email": email or None})  # as SQL joins it
+        return user and user.model_copy(update={"company_email": self.company_email(user_id)})
 
     async def user_by_email(self, email: str) -> User | None:
         found = (u.id for u in self.users.values() if u.email == email.lower())
@@ -316,23 +316,8 @@ class MemoryStore(MemoryJobs):
     async def link_identity(self, user_id: UUID, identity: OAuthIdentity) -> None:
         self.identities[(identity.provider, identity.subject)] = user_id
 
-    async def link_issuer(self, user_id: UUID, identity: IssuerIdentity) -> None:
-        kept = [
-            (owner, link)
-            for owner, link in self.issuer_links
-            if link.issuer != identity.issuer or (owner != user_id and link.subject != identity.subject)
-        ]
-        self.issuer_links = [*kept, (user_id, identity.model_copy(update={"display_name": ""}))]
-
     async def user_by_issuer(self, issuer: str, subject: str) -> User | None:
-        found = (u for u, link in self.issuer_links if (link.issuer, link.subject) == (issuer, subject))
-        return await self.user_by_id(next(found, None))
-
-    async def issuer_link(self, user_id: UUID, issuer: str) -> IssuerIdentity | None:
-        return next((k for u, k in self.issuer_links if u == user_id and k.issuer == issuer), None)
-
-    async def unlink_issuer(self, user_id: UUID, issuer: str) -> None:
-        self.issuer_links = [(u, k) for u, k in self.issuer_links if u != user_id or k.issuer != issuer]
+        return await self.user_by_id(self.issuer_owner(issuer, subject))
 
     async def user_by_identity(self, provider: OAuthProviderName, subject: str) -> User | None:
         return await self.user_by_id(self.identities.get((provider, subject)))

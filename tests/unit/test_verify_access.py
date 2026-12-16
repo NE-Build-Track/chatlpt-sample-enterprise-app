@@ -164,10 +164,10 @@ async def test_a_chatlpt_for_one_company_passes(tmp_path: Path, idp: LoginIssuer
     engine: dict[str, object] = {"jwt_tenant_claim": "tenant"}
     async with chatlpt(tmp_path, idp, sign_in="company", engine=engine) as base:
         report, facts = await script.verify(base + "/", PASSWORD)
-    assert failed(report) == set() and report.passed and len(report.checks) == 29
+    assert failed(report) == set() and report.passed and len(report.checks) == 31
     assert facts["Issuer"] == idp.url and base in facts["ChatLPT"]
     written = script.render(report, facts)
-    assert "**29 of 29 checks passed.**" in written and PASSWORD not in written and "eyJ" not in written
+    assert "**31 of 31 checks passed.**" in written and PASSWORD not in written and "eyJ" not in written
 
 
 async def test_one_that_lets_everybody_in_fails_where_it_does(tmp_path: Path, idp: LoginIssuer) -> None:
@@ -183,6 +183,7 @@ async def test_one_that_lets_everybody_in_fails_where_it_does(tmp_path: Path, id
         ("dave", "A session"),
         ("dave", "The model and its prices"),
         ("dave", "Conversations"),
+        ("dave", "Jobs"),
         ("dave", "MCP, with a good token from the issuer"),
     }
 

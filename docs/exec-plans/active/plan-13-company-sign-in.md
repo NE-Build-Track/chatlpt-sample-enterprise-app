@@ -28,7 +28,7 @@ an example and not a policy.
 3. Dave of another company in the realm; `scripts/verify_access.py`; the first run. Done.
 4. A security review, with fixes. Done.
 5. The guide, this plan, D43 for the owner's review. Done.
-6. On top of ISS-34: the jobs pages for a company account, and a second run.
+6. On top of ISS-34: the jobs pages for a company account, and a second run. Done.
 7. The owner's review of D43.
 
 ## Acceptance
@@ -68,6 +68,12 @@ ID tokens also take the engine's `LPB_JWT_LEEWAY_S` now.
 
 2026-12-16 — **Step 5 done.** The [guide](../../guides/enterprise-sign-in.md) has the settings, the exact
 rules, what an issuer must issue, and how to check it.
+
+2026-12-16 — **Step 6: rebased onto ISS-34 (plan 12, `4b02ee7`).** No migration of ours: the email of a company
+account is read with the user from `issuer_links` (`0003`), so `0004_background_pictures` stays the head. A test
+signs in with the company account and uses every jobs route, a colleague gets 404 for each of the person's jobs,
+and another tenant's person gets 401 from all of them and no account. `scripts/verify_access.py` also opens the
+jobs page and its picture form as alice, and the jobs page as dave.
 
 ## Decision log
 

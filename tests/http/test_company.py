@@ -1,6 +1,8 @@
 """Company sign-in on the website (plan 13, D43): the round trip, what is off with it, and who stays out."""
 
+import json
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -14,7 +16,7 @@ from chatlpt.http import create_app
 from chatlpt.http.sessions import CLAIM_COOKIE, OAUTH_COOKIE, SESSION_COOKIE
 from chatlpt.runtime import Application
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, StaticPrices
-from tests.http.conftest import HEADERS, signup
+from tests.http.conftest import HEADERS, drawing_behind, signup
 from tests.http.test_static_and_oauth import FakeProvider
 from tests.issuer import StubIssuer
 
@@ -89,6 +91,51 @@ async def test_people_of_one_company_see_only_their_own(idp: StubIssuer) -> None
         assert (await other.get(f"/api/conversations/{hers['id']}")).status_code == 404
         assert (await other.get("/api/conversations")).json() == []
         assert (await other.get("/api/admin/users")).status_code == 403
+
+
+async def test_the_jobs_pages_work_for_a_company_account_and_give_another_company_nothing(
+    idp: StubIssuer, tmp_path: Path
+) -> None:
+    """ISS-33 on top of ISS-34: the pages of a person's own work, signed in only with the company's account."""
+    app = make_app(idp)
+    engine = drawing_behind(app, tmp_path)
+    async with browser(app) as web, browser(app) as colleague, browser(app) as rival:
+        await sign_in(web, idp, ANN)
+        ann = (await web.get("/api/auth/me")).json()["id"]
+        await sign_in(colleague, idp, {**ANN, "sub": "bob-1"})
+        refused = await sign_in(rival, idp, {**ANN, "sub": "dave-1", "org": "rival"})
+        assert refused.headers["location"] == "/login?error=wrong_company"
+
+        assert (await web.get("/api/jobs/pictures")).json()["available"] is True
+        asked = await web.post("/api/jobs/pictures", json={"prompt": "a fox"})
+        assert asked.status_code == 202, asked.text
+        page = f"/api/jobs/{asked.json()['id']}"
+        engine.draw()
+        await app.background.settle()
+        done = (await web.get(page)).json()
+        assert done["state"] == "succeeded" and done["retail"]["amount"] == "0.0075"
+        assert (await web.get(done["picture"])).status_code == 200
+        listed = (await web.get("/api/jobs")).json()
+        assert [job["id"] for job in listed["jobs"]] == [done["id"]]
+        sent = json.dumps([done, listed]).lower()
+        assert "network" not in sent and "wholesale" not in sent  # D42
+
+        assert (await colleague.get("/api/jobs")).json()["jobs"] == []
+        for method, path in (("GET", page), ("GET", done["picture"]), ("POST", f"{page}/cancel")):
+            assert (await colleague.request(method, path)).status_code == 404
+
+        for method, path in (
+            ("GET", "/api/jobs"),
+            ("GET", "/api/jobs/pictures"),
+            ("POST", "/api/jobs/pictures"),
+            ("GET", page),
+            ("GET", done["picture"]),
+            ("POST", f"{page}/cancel"),
+        ):
+            answer = await rival.request(method, path, json={"prompt": "a fox"} if method == "POST" else None)
+            assert answer.status_code == 401, (method, path)
+    assert [str(who) for who, _, _ in engine.submitted] == [ann]
+    assert len(await app.store.list_users()) == 2  # ann and bob; dave has no account
 
 
 @pytest.mark.parametrize("org", ["rival", None])

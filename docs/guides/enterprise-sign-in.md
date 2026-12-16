@@ -199,10 +199,10 @@ It checks:
 - default enrollment off: sign-up, password, Google and GitHub are 404, and the issuer refuses a password
   grant;
 - alice: signs in, is not an admin, sees the chat app and its retail price, sees what she was charged on
-  the website and over MCP, and no field that names a network cost; only ChatLPT's three tools; the admin
-  page is 403; her ID token is not taken as an MCP token;
+  the website and over MCP, opens her jobs page and its picture form (D44), and no field anywhere names a
+  network cost; only ChatLPT's three tools; the admin page is 403; her ID token is not taken as an MCP token;
 - bob: another user, who cannot read, delete or list alice's conversation, on the website or over MCP;
-- dave: refused at sign-in with `wrong_company`, no session, no model, no conversations, and MCP refuses
-  his good token with 403.
+- dave: refused at sign-in with `wrong_company`, no session, no model, no conversations, no jobs, and MCP
+  refuses his good token with 403.
 
 Runs: [16 December, 29 of 29](../references/evidence/2026-12-16-company-sign-in.md).
