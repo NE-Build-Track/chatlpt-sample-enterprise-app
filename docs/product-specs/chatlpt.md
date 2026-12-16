@@ -53,7 +53,7 @@ coding agents.
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
   to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
-  prompt, size, retail (ChatLPT's own price per megapixel, D38) and network cost. No image button.
+  prompt, size, retail (fal's list price per megapixel) and network cost. No image button.
 
 - **Voice chat** (plan 09, D32): **Start voice chat** above the composer opens a spoken conversation
   with the network's voice agent (`live/voice-agent`: speech recognition, a language model and speech,
@@ -71,7 +71,7 @@ Every assistant message records, and the UI shows:
 | Field | Source | Book |
 | --- | --- | --- |
 | Prompt, completion and reasoning tokens | the runner's `usage` in the final chunk | both |
-| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices, at least the minimum per reply (D4, D38) | retail |
+| **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices (D4) | retail |
 | **Wholesale** (network) cost in USD | read from the engine for the job whenever shown, `pending` until it arrives (D3, D29) | wholesale |
 
 - The price table lives in the repository with its source URL and the date observed
@@ -80,8 +80,8 @@ Every assistant message records, and the UI shows:
 - A conversation shows its running totals. **Usage** in the profile menu shows the user's totals for
   the month: replies, images, tokens, retail, and network delivered, failed and total.
 - Wholesale is never guessed from retail or the other way around.
-- Retail is always above what the network asks: a runner whose price is not safely below the least a customer
-  pays is not used, and its app shows as unavailable (D38).
+- Retail is what the customer pays from the price tables; keeping it above what the network asks is
+  the operator's job, not the app's (D38, superseded).
 
 ### Other apps
 

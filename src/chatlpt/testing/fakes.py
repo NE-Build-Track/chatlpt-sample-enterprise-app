@@ -62,7 +62,6 @@ class StaticPrices:
             output_per_m=Decimal("3.00"),
             cached_input_per_m=Decimal("0.10"),
             thinking_output_per_m=None,
-            minimum_per_reply=Decimal("0.0003"),
             source_url="https://example.test/prices",
             observed_at=datetime(2026, 10, 19, tzinfo=UTC),
         )

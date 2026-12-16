@@ -7,7 +7,7 @@ observed. Re-check before relying on one.
 | --- | --- |
 | [builder-engine.md](builder-engine.md) | What ChatLPT uses from `livepeer-builder` (streaming branch, D2) in embedded mode |
 | [qwen-runner.md](qwen-runner.md) | The `blueclaw/chat/qwen3.8-27b` vLLM runner, the default until D36: endpoints, streaming, usage, reasoning |
-| [qwen-pricing.md](qwen-pricing.md) | Alibaba Cloud list prices used for the retail book, and our minimum per reply |
+| [qwen-pricing.md](qwen-pricing.md) | Alibaba Cloud list prices used for the retail book |
 | [fal-pricing.md](fal-pricing.md) | What ChatLPT charges for a picture, what the network asks, and fal.ai's list prices |
 | [orchestrators.md](orchestrators.md) | The approved orchestrators and what they advertise |
 | [payment-stack.md](payment-stack.md) | Clearinghouse Batteries and the node remote signer: pins, config, bootstrap |

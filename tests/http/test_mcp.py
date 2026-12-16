@@ -26,7 +26,7 @@ from pydantic import SecretStr
 from chatlpt.adapters.engine_auth import LinkedUserAuthenticator
 from chatlpt.adapters.oauth import IssuerAccounts
 from chatlpt.config import Settings
-from chatlpt.contracts import IssuerIdentity, LeastCharge, NewUser, ReplyChunk, TokenUsage, ToolCall, User
+from chatlpt.contracts import IssuerIdentity, NewUser, ReplyChunk, TokenUsage, ToolCall, User
 from chatlpt.errors import ReplyFailed
 from chatlpt.http import create_app
 from chatlpt.runtime import Application, McpHost
@@ -125,7 +125,7 @@ async def served(
     )
     built = await build_engine(
         engine_settings,
-        apps={"a": LeastCharge(amount=Decimal(1), unit="fixed")},
+        apps=frozenset({"a"}),
         approved_hosts=frozenset(),
         clock=clock,
         resolve=functools.partial(LinkedUserAuthenticator, links=store, tenant_id=TENANT),

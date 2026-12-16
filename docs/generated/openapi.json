@@ -793,7 +793,7 @@
       },
       "PriceTable": {
         "additionalProperties": false,
-        "description": "List prices per million tokens for one model, with provenance (D4), and our minimum per reply (D38).",
+        "description": "List prices per million tokens for one model, with provenance (D4).",
         "properties": {
           "cached_input_per_m": {
             "anyOf": [
@@ -813,10 +813,6 @@
           },
           "input_per_m": {
             "title": "Input Per M",
-            "type": "string"
-          },
-          "minimum_per_reply": {
-            "title": "Minimum Per Reply",
             "type": "string"
           },
           "model": {
@@ -863,7 +859,6 @@
           "currency",
           "input_per_m",
           "output_per_m",
-          "minimum_per_reply",
           "source_url",
           "observed_at"
         ],
