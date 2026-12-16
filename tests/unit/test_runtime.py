@@ -1,5 +1,6 @@
 """Wiring: the engine builder's degraded path, Application.from_settings, the wholesale loop and health."""
 
+import asyncio
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -339,6 +340,62 @@ async def test_stopping_twice_is_harmless(tmp_path: Path, caplog: pytest.LogCapt
     await app.stop()  # the HTTP lifespan's stop
     await app.stop()  # then the CLI's finally
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+@pytest.mark.parametrize("tools", [True, False])
+async def test_background_pictures_are_collected_even_with_the_picture_tool_turned_off(
+    tmp_path: Path, tools: bool
+) -> None:
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+        session_secret=SecretStr("s"),
+        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+        images_dir=str(tmp_path / "images"),
+        tenant_id="grant-1",
+        tools_enabled=tools,
+    )
+    app = await Application.from_settings(
+        settings, engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY)
+    )
+    try:
+        offer = app.background.offer()
+        assert not offer.available and "no runner advertises text-to-image" in (offer.reason or "")
+        assert offer.price.amount == Decimal("0.005")  # the configured picture app's (D41)
+    finally:
+        await app.stop()
+
+
+async def test_the_app_settles_background_pictures_by_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    from chatlpt.contracts import NewPicture, NewUser
+    from chatlpt.services import background
+    from chatlpt.testing import MemoryImageFiles, ScriptedPictureJobs, StaticImagePrices
+
+    monkeypatch.setattr(background, "POLL_S", 0.01)
+    store, engine = MemoryStore(), ScriptedPictureJobs()
+    app = Application(
+        Settings(session_secret=SecretStr("s")),
+        store=store,
+        backend=None,
+        clock=FixedClock(),
+        hasher=PlainHasher(),
+        prices=StaticPrices(),
+        oauth={},
+        image_files=MemoryImageFiles(),
+        image_prices=StaticImagePrices(),
+        picture_jobs=engine,
+    )
+    await app.start()
+    try:
+        user = await app.auth.signup(NewUser(email="a@example.com", password="correct horse"))
+        await app.background.ask(user, NewPicture(prompt="a fox"))
+        engine.draw()
+        for _ in range(200):
+            if store.records:
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        await app.stop()
+    assert [r.kind for r in store.records.values()] == ["image"]
 
 
 # -- MCP (D39) --------------------------------------------------------------------------------------

@@ -2,15 +2,16 @@
 
 import json
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 import httpx
 import pytest
 
-from chatlpt.contracts import Money, ReplyChunk, ToolCall, WholesaleCost
+from chatlpt.contracts import JobFailure, Money, ReplyChunk, ToolCall, WholesaleCost
 from chatlpt.runtime import Application
 from chatlpt.testing import MemoryStore, ScriptedBackend
-from tests.http.conftest import drawing, signup
+from tests.http.conftest import drawing, drawing_behind, signup
 
 
 async def test_health_without_engine_is_honest(client: httpx.AsyncClient) -> None:
@@ -70,9 +71,19 @@ async def test_conversation_lifecycle_and_sse_reply(
     assert len(backend.calls) == 1
 
 
+def told_by_the_engine(message: str) -> list[JobFailure]:
+    recoveries = ("retry", "resume", "check", "fix_request", "admin", "final")
+    return [JobFailure(category="payment", recovery=recovery, message=message) for recovery in recoveries]
+
+
 @pytest.mark.parametrize("admin", [False, True])
 async def test_what_the_network_charges_is_on_the_admin_page_and_nowhere_else(
-    client: httpx.AsyncClient, backend: ScriptedBackend, store: MemoryStore, admin: bool
+    client: httpx.AsyncClient,
+    application: Application,
+    backend: ScriptedBackend,
+    store: MemoryStore,
+    tmp_path: Path,
+    admin: bool,
 ) -> None:
     """D42: a user sees only what they pay. Read from the bodies whole, so a field added later is caught."""
     me = await signup(client, "alice@example.com")
@@ -82,17 +93,33 @@ async def test_what_the_network_charges_is_on_the_admin_page_and_nowhere_else(
     charged = Money(amount=Decimal("0.0777"), currency="USD")
     backend.costs[backend.job_ids[0]] = WholesaleCost(status="delivered", amount=charged)
     bodies = [reply.text]
-    for path in (
+    paths = [
         f"/api/conversations/{conversation_id}",
         "/api/conversations",
         "/api/usage/me",
         "/api/model",
-    ):
+        "/api/jobs",
+        "/api/jobs/pictures",
+    ]
+    engine = drawing_behind(application, tmp_path)
+    for failure in (None, *told_by_the_engine("a price of 0.0777 is above the allowance")):
+        asked = await client.post("/api/jobs/pictures", json={"prompt": "a fox"})
+        assert asked.status_code == 202
+        bodies.append(asked.text)
+        if failure is None:
+            engine.draw()
+        else:
+            engine.move("failed", failure=failure)
+        await application.background.settle()
+    paths += [f"/api/jobs/{job['id']}" for job in (await client.get("/api/jobs")).json()["jobs"]]
+    assert len(paths) == 6 + 1 + 1 + 6  # the reply, the picture, and a failure of each recovery
+    for path in paths:
         answer = await client.get(path)
         assert answer.status_code == 200
         bodies.append(answer.text)
     for body in bodies:
         assert "0.0777" not in body and "wholesale" not in body and "network_" not in body
+        assert "allowance" not in body
     everyone = await client.get("/api/admin/users")
     if admin:
         assert everyone.json()[0]["totals"]["wholesale"]["amount"] == "0.0777"
