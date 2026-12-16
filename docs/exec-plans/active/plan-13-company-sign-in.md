@@ -75,6 +75,13 @@ signs in with the company account and uses every jobs route, a colleague gets 40
 and another tenant's person gets 401 from all of them and no account. `scripts/verify_access.py` also opens the
 jobs page and its picture form as alice, and the jobs page as dave.
 
+2026-12-16 — **Step 6 done: the second run, 31 of 31, nothing paid.** At `7324139`, the image built from that tree,
+in compose project `chatlpt-iss33` with the services `chatlpt` and `keycloak` alone
+([evidence](../../references/evidence/2026-12-16-company-sign-in-on-iss-34.md)). Then, by hand on the same stack,
+alice's session cookie across the setting: with `company` her account, jobs and conversations answered 200; with
+`local` all three answered 401 ("this account signs in with a company account, not offered here now"); with
+`both`, and with `company` again, 200. The stack, its volumes and the image were removed afterwards.
+
 ## Decision log
 
 - **The issuer is the engine's.** ChatLPT reads `LPB_JWT_*`, which the engine already checks, and adds only its

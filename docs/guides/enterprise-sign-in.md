@@ -205,4 +205,5 @@ It checks:
 - dave: refused at sign-in with `wrong_company`, no session, no model, no conversations, no jobs, and MCP
   refuses his good token with 403.
 
-Runs: [16 December, 29 of 29](../references/evidence/2026-12-16-company-sign-in.md).
+Runs: [16 December, 29 of 29](../references/evidence/2026-12-16-company-sign-in.md); [16 December, on top of
+ISS-34, 31 of 31](../references/evidence/2026-12-16-company-sign-in-on-iss-34.md).
