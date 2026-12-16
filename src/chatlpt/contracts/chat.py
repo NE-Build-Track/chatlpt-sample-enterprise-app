@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from chatlpt.contracts.billing import TokenUsage, WholesaleCost
+from chatlpt.contracts.billing import TokenUsage
 from chatlpt.contracts.common import Contract, Money
 
 Role = Literal["system", "user", "assistant", "tool"]
@@ -59,7 +59,6 @@ class GeneratedImage(Contract):
     job_id: UUID | None
     orchestrator_url: str | None
     retail: Money | None = None
-    wholesale: WholesaleCost | None = None
     expired: bool = False
     created_at: datetime
 
@@ -78,7 +77,6 @@ class Message(Contract):
     orchestrator_url: str | None = None
     usage: TokenUsage | None = None
     retail: Money | None = None
-    wholesale: WholesaleCost | None = None
     finish_reason: str | None = None  # the runner's own: "stop", "length" (cut off at the output limit), ...
     continues_message_id: UUID | None = None  # a "continue generating" segment of that assistant message
     dropped_turns: int | None = None  # earlier turns left out to fit the model's context window

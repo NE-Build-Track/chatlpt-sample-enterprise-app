@@ -54,7 +54,7 @@ coding agents.
 - **Images are model-driven** (D25): the assistant is offered a `generate_image` tool and decides when
   to draw; the app runs `text-to-image` (FLUX.2 [klein] 4B, D37) through the engine, stores the file on the
   volume for `CHATLPT_IMAGE_RETENTION_DAYS`, and the model captions it. Images render inline with
-  prompt, size, retail (one flat price per picture, D41) and network cost. No image button.
+  prompt, size and price (one flat price per picture, D41). No image button.
 
 - **Voice chat** (plan 09, D32): **Start voice chat** above the composer opens a spoken conversation
   with the network's voice agent (`live/voice-agent`: speech recognition, a language model and speech,
@@ -67,19 +67,22 @@ coding agents.
 
 ### Usage and cost
 
-Every assistant message records, and the UI shows:
+Every assistant message records:
 
 | Field | Source | Book |
 | --- | --- | --- |
 | Prompt, completion and reasoning tokens | the runner's `usage` in the final chunk | both |
 | **Retail** cost in USD | tokens × Alibaba Cloud Qwen3.8-27B list prices (D4) | retail |
-| **Wholesale** (network) cost in USD | read from the engine for the job whenever shown, `pending` until it arrives (D3, D29) | wholesale |
+| **Wholesale** (network) cost in USD | the engine's, read by the job id, `pending` until it arrives (D3, D29) | wholesale |
+
+**A user sees tokens and retail, and nothing of wholesale: not on a page, and not in the data behind it. An
+admin sees both, on the admin page (D42).**
 
 - The price table lives in the repository with its source URL and the date observed
   ([qwen-pricing](../references/qwen-pricing.md)). Input, cached input, output and thinking-mode
   output are priced separately.
 - A conversation shows its running totals. **Usage** in the profile menu shows the user's totals for
-  the month: replies, images, tokens, retail, and network delivered, failed and total.
+  the month: replies, images, tokens and what they cost the user.
 - Wholesale is never guessed from retail or the other way around.
 - Retail is what the customer pays from the price tables; keeping it above what the network asks is
   the operator's job, not the app's (D38, superseded).

@@ -437,7 +437,7 @@ sequenceDiagram
     Chat->>Store: record(UsageRecord) (the retail book)
     Chat->>SEC: report_usage(user_id, job_id, usage)
     SEC->>Eng: jobs.report_usage(actor, job_id, quantities) (failure only logged)
-    Chat-->>Br: event done (wholesale pending)
+    Chat-->>Br: event done
 ```
 
 Continuing a reply that hit the output limit (`/continue`, D24) is the same pipeline with the partial
@@ -446,7 +446,7 @@ answer as the final turn and `continue_final_message` set; it adds a new assista
 ### When a reply fails
 
 `failure_from` turns the engine's `JobFailed` into ChatLPT's errors, at the adapter. The engine's job
-id stays on the message, so a paid failure still shows its network cost. A job can fail over after
+id stays on the message, so what the network charged for a paid failure can be found. A job can fail over after
 paying and still end `refused` or with its payment refused (builder-core D52), so "unavailable" means
 nothing was paid.
 
@@ -494,7 +494,7 @@ sequenceDiagram
         EI-->>Img: EngineImageResult(url, size, seed, job_id)
         Img->>Files: fetch(url), save(image_id, bytes)
         Img->>Store: add_image, record(UsageRecord kind image)
-        Img-->>Chat: GeneratedImage (wholesale pending)
+        Img-->>Chat: GeneratedImage
         Chat-->>Br: event image
     end
     Chat->>Store: update_message(complete, images)
@@ -502,11 +502,11 @@ sequenceDiagram
     Chat->>Chat: produce again with the tool results, no tools (the caption)
 ```
 
-### Showing what a reply cost
+### What a reply cost, and who sees it
 
 ChatLPT keeps two books (D29). The retail book (what the user is charged) lives in ChatLPT's ledger.
-The network book (what Livepeer charged) stays in the engine and is read each time it is shown. They
-join on the job id.
+The network book (what Livepeer charged) stays in the engine and is read when it is needed. They join on
+the job id. A user is sent the retail book alone; only an admin is shown both (D42).
 
 ```mermaid
 sequenceDiagram
@@ -517,29 +517,26 @@ sequenceDiagram
     participant B as BufferedEngineChat
     participant Eng as engine.costs
     participant Ledger as AppStore (ledger)
-    Br->>R: GET /api/conversations/{id}
-    R->>Net: with_costs(user_id, messages)
-    loop each message or image with a job_id
+    Br->>R: GET /api/conversations/{id}, GET /api/usage/me
+    R->>Ledger: conversation_totals, totals (retail)
+    R-->>Br: messages and UsageTotals (retail only)
+    Br->>R: GET /api/admin/users (admins only)
+    R->>Net: totals_by_user(users, month)
+    loop each user
+        Net->>Ledger: totals(user_id, start, end)
+        Net->>B: network_totals(user_id, start, end)
+        B->>Eng: summary(actor, start, end)
+    end
+    R-->>Br: BothBooks (retail, delivered, failed, pending)
+    loop every five minutes, each reply of the last hour
         Net->>B: wholesale(user_id, job_id)
         B->>Eng: for_job(actor, job_id)
-        Eng-->>B: JobCost (pending, none, observed, corrected)
         B-->>Net: WholesaleCost (delivered, failed_after_payment, uncertain, pending, none)
-        Note over B,Net: delivered: amount = JobCost.billable, failed = what failed-over attempts cost
+        Note over Net: more than its price: a warning in the log, once (D41)
     end
-    R->>Ledger: conversation_totals(conversation_id) (retail)
-    R-->>Br: messages with retail and network cost, totals
-    Br->>R: GET /api/usage/me
-    R->>Net: user_totals(user_id, month)
-    Net->>Ledger: totals(user_id, start, end)
-    Net->>B: network_totals(user_id, start, end)
-    B->>Eng: summary(actor, start, end)
-    R-->>Br: UsageTotals (retail, delivered, failed, pending)
 ```
 
-A cost the engine cannot answer is shown as `unknown`, never as $0. A reply that failed over shows
-"network $X · failed over $Y": its delivered cost and what the attempts before it cost. The
-conversation adds the failed-over part to its failed spend, as the account totals do from the
-engine's summary, so the two views agree.
+A cost the engine has no record of is `unknown`, never $0.
 
 ## Questions for the review
 

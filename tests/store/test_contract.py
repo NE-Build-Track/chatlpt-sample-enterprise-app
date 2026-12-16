@@ -132,7 +132,8 @@ async def test_ledger_totals_are_the_retail_book(app_store: AppStore) -> None:
     totals = await app_store.totals(alice.id, NOW - timedelta(days=1), NOW + timedelta(days=1))
     assert totals.replies == 2 and totals.prompt_tokens == 200
     assert totals.retail.amount == Decimal("0.0005")
-    assert totals.wholesale.amount == 0 and totals.wholesale_pending == 0  # the engine's book (D29)
+    window = await app_store.records_between(NOW, NOW + timedelta(minutes=2))  # the end is not in it
+    assert sorted(x.retail.amount for x in window) == [Decimal("0.0002"), Decimal("0.0003")]
     everyone = await app_store.totals(None, NOW - timedelta(days=1), NOW + timedelta(days=1))
     assert everyone.replies == 3 and everyone.retail.amount == Decimal("0.0010")
     by_user = {

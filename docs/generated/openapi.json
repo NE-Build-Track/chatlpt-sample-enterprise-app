@@ -56,6 +56,88 @@
         "title": "AppHealth",
         "type": "object"
       },
+      "BothBooks": {
+        "additionalProperties": false,
+        "description": "The retail totals with the network's beside them, from the engine: for admins only (D29, D42). Pending\njobs are counted, never folded into a total. ``wholesale`` is delivered spend; ``wholesale_failed`` is\npaid work that gave no usable result.",
+        "properties": {
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "images": {
+            "default": 0,
+            "title": "Images",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "replies": {
+            "title": "Replies",
+            "type": "integer"
+          },
+          "retail": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "voice_calls": {
+            "default": 0,
+            "title": "Voice Calls",
+            "type": "integer"
+          },
+          "wholesale": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "wholesale_failed": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "wholesale_pending": {
+            "title": "Wholesale Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "start",
+          "end",
+          "replies",
+          "prompt_tokens",
+          "completion_tokens",
+          "reasoning_tokens",
+          "retail",
+          "wholesale",
+          "wholesale_failed",
+          "wholesale_pending"
+        ],
+        "title": "BothBooks",
+        "type": "object"
+      },
       "Check": {
         "additionalProperties": false,
         "properties": {
@@ -344,16 +426,6 @@
             "title": "Size Bytes",
             "type": "integer"
           },
-          "wholesale": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WholesaleCost"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "width": {
             "title": "Width",
             "type": "integer"
@@ -605,16 +677,6 @@
               }
             ],
             "title": "Voice Call Id"
-          },
-          "wholesale": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WholesaleCost"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -1003,7 +1065,7 @@
       },
       "UsageTotals": {
         "additionalProperties": false,
-        "description": "Retail from the app's ledger, network from the engine (D29). Pending jobs are counted, never\nfolded into a total. ``wholesale`` is delivered spend; ``wholesale_failed`` is paid work that\ngave no usable result.",
+        "description": "What was used and charged, from the app's ledger: the retail book alone, which a user may see.",
         "properties": {
           "completion_tokens": {
             "title": "Completion Tokens",
@@ -1055,20 +1117,6 @@
             "default": 0,
             "title": "Voice Calls",
             "type": "integer"
-          },
-          "wholesale": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "wholesale_failed": {
-            "$ref": "#/components/schemas/Money",
-            "default": {
-              "amount": "0",
-              "currency": "USD"
-            }
-          },
-          "wholesale_pending": {
-            "title": "Wholesale Pending",
-            "type": "integer"
           }
         },
         "required": [
@@ -1079,9 +1127,7 @@
           "prompt_tokens",
           "completion_tokens",
           "reasoning_tokens",
-          "retail",
-          "wholesale",
-          "wholesale_pending"
+          "retail"
         ],
         "title": "UsageTotals",
         "type": "object"
@@ -1137,7 +1183,7 @@
           "totals": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/UsageTotals"
+                "$ref": "#/components/schemas/BothBooks"
               },
               {
                 "type": "null"
@@ -1460,72 +1506,6 @@
           "socket_path"
         ],
         "title": "VoiceStarted",
-        "type": "object"
-      },
-      "WholesaleCost": {
-        "additionalProperties": false,
-        "description": "The network cost of one job, read from the engine each time it is shown, never stored (D29).\n\n``none`` means no attempt was paid: a settled $0. ``pending`` means the engine has not seen the\nusage yet. The amount is present for ``none`` (zero), ``delivered``, ``failed_after_payment`` and\n``uncertain``. For ``delivered`` it is the delivered part only (builder-core ``billable``), and\n``failed`` is what the attempts the reply failed over from cost (builder-core D52), if any.",
-        "properties": {
-          "amount": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Money"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Money"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "orchestrator_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Orchestrator Url"
-          },
-          "status": {
-            "enum": [
-              "none",
-              "pending",
-              "delivered",
-              "failed_after_payment",
-              "uncertain",
-              "unknown"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "title": "WholesaleCost",
         "type": "object"
       }
     }
@@ -2287,6 +2267,7 @@
     },
     "/api/usage/me": {
       "get": {
+        "description": "What the user was charged this month. What the network charged is on the admin page (D42).",
         "operationId": "my_usage_api_usage_me_get",
         "responses": {
           "200": {

@@ -121,7 +121,7 @@ The pin's migration head is still `0022`.
 | --- | --- |
 | No ready runner | "The model is not available right now." Retry later. |
 | Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
-| Timeout after payment | The reply is marked uncertain; its network cost shows once the engine has it, and counts as failed network spend. |
+| Timeout after payment | The reply is marked uncertain and the user is not charged; what the network charged counts as failed network spend on the admin page. |
 | The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
 | Voice: the runner is on another call (capacity 1) | "The voice agent is busy with another call." The call ends `busy`. Nothing is paid when discovery shows the slot taken. Its list can lag by about 10 s, and an open tried in that time can be paid for and then refused. |
 | Voice: a renewal is refused mid-call | The call ends `funding_stopped` (the engine's ending). Seen live on 2026-12-08 once, from the dev signer's chain observation. |

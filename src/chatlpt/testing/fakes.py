@@ -431,8 +431,11 @@ class MemoryStore:
         ]
         return totals_of(user_id, start, end, items)
 
+    async def records_between(self, start: datetime, end: datetime) -> list[UsageRecord]:
+        return [x for x in self.records.values() if start <= x.created_at < end]
+
     async def totals_by_user(self, start: datetime, end: datetime) -> list[UsageTotals]:
-        items = [x for x in self.records.values() if start <= x.created_at < end]
+        items = await self.records_between(start, end)
         users = sorted({x.user_id for x in items}, key=str)
         return [totals_of(u, start, end, [x for x in items if x.user_id == u]) for u in users]
 
@@ -484,8 +487,6 @@ def totals_of(
         completion_tokens=sum(x.usage.completion_tokens for x in items),
         reasoning_tokens=sum(x.usage.reasoning_tokens for x in items),
         retail=Money(amount=sum((x.retail.amount for x in items), Decimal(0)), currency="USD"),
-        wholesale=Money(amount=Decimal(0), currency="USD"),  # the engine's book, filled by the service
-        wholesale_pending=0,
         images=sum(1 for x in items if x.kind == "image"),
         voice_calls=sum(1 for x in items if x.kind == "voice"),
     )

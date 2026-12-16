@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from chatlpt.contracts import UsageTotals, User
+from chatlpt.contracts import BothBooks, User
 from chatlpt.errors import AccessDenied, NotFound
 from chatlpt.protocols import UserStore
 from chatlpt.services.network import NetworkCostService
@@ -23,7 +23,7 @@ class AdminService:
         self.require(admin)
         return await self._users.list_users()
 
-    async def totals_by_user(self, admin: User, start: datetime, end: datetime) -> list[UsageTotals]:
+    async def totals_by_user(self, admin: User, start: datetime, end: datetime) -> list[BothBooks]:
         self.require(admin)
         return await self._network.totals_by_user(await self._users.list_users(), start, end)
 

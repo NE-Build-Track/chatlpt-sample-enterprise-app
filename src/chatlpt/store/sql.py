@@ -327,13 +327,14 @@ class SqlStore:
             ]
         return _totals(user_id, start, end, records)
 
-    async def totals_by_user(self, start: datetime, end: datetime) -> list[UsageTotals]:
+    async def records_between(self, start: datetime, end: datetime) -> list[UsageRecord]:
         where = [t.usage_records.c.created_at >= start, t.usage_records.c.created_at < end]
         async with self.engine.connect() as conn:
-            records = [
-                r.usage_record_from(row)
-                for row in (await conn.execute(select(t.usage_records).where(*where))).mappings()
-            ]
+            rows = (await conn.execute(select(t.usage_records).where(*where))).mappings()
+            return [r.usage_record_from(row) for row in rows]
+
+    async def totals_by_user(self, start: datetime, end: datetime) -> list[UsageTotals]:
+        records = await self.records_between(start, end)
         by_user: dict[UUID, list[UsageRecord]] = {}
         for record in records:
             by_user.setdefault(record.user_id, []).append(record)
@@ -408,7 +409,7 @@ def _call_update(call: VoiceCall) -> Update:
 def _totals(
     user_id: UUID | None, start: datetime, end: datetime, records: Sequence[UsageRecord]
 ) -> UsageTotals:
-    """The retail book's totals. Network fields stay zero here; the engine fills them (D29)."""
+    """The retail book's totals."""
     retail = sum((x.retail.amount for x in records), Decimal(0))
     return UsageTotals(
         user_id=user_id,
@@ -419,8 +420,6 @@ def _totals(
         completion_tokens=sum(x.usage.completion_tokens for x in records),
         reasoning_tokens=sum(x.usage.reasoning_tokens for x in records),
         retail=Money(amount=retail, currency="USD"),
-        wholesale=Money(amount=Decimal(0), currency="USD"),
-        wholesale_pending=0,
         images=sum(1 for x in records if x.kind == "image"),
         voice_calls=sum(1 for x in records if x.kind == "voice"),
     )
