@@ -7,10 +7,12 @@ allocation of ``CHATLPT_USER_ALLOTMENT_USD`` from the grant, as the tenant's adm
 signer then enforces each user's own spend: a user whose allocation is spent fails ``allowance_exhausted``
 until an admin tops it up.
 
-Allotment is repeat-safe: one operation reference per user, so a second call (after a restart, or a race
-between two tabs) is answered from the engine's operation ledger and moves no money twice. The amount is
-part of what the ledger compares: after ``CHATLPT_USER_ALLOTMENT_USD`` changes, it answers the repeat with a
-conflict, and the user keeps the allocation they were given.
+Allotment is repeat-safe: one operation reference per user and amount, so a second call (after a restart, or
+a race between two tabs) is answered from the engine's operation ledger and moves no money twice. After
+``CHATLPT_USER_ALLOTMENT_USD`` changes, the reference is a new one. A user the engine has on record is
+``AlreadyAllotted`` and keeps the allocation they were given; one whose first allotment never reached the
+clearinghouse is allotted the new amount. One case is refused (409): the clearinghouse made the first
+allotment and its answer was lost. Only the same amount gets that answer again (``MEND``).
 """
 
 import asyncio
@@ -24,8 +26,8 @@ from livepeer_builder import (
     AlreadyAllotted,
     EngineError,
     Money,
-    OperationConflict,
     OperationInProgress,
+    ProviderError,
     ProviderUnavailable,
 )
 from livepeer_builder.api import PaymentsAdminApi
@@ -36,6 +38,12 @@ from chatlpt.errors import ChatUnavailable
 _LOG = logging.getLogger(__name__)
 PERMISSIONS = frozenset({"discover", "jobs.run", "jobs.read", "costs.read"})
 ALLOTTER_ID = "chatlpt-allotter"  # the in-process tenant admin that divides the grant; never a user
+# For the operator, in the log beside the clearinghouse's own reason: what a 409 can mean and what to do.
+MEND = (
+    "If the reason is an idempotency key used before, CHATLPT_USER_ALLOTMENT_USD was changed while this "
+    "user's first allotment was unfinished: set it back, restart, have the user ask again, then change it. "
+    "If it is the grant's balance, fund it. If the user already has an allocation, another engine made it."
+)
 
 
 def actor_for(user_id: UUID, tenant_id: str) -> ActorContext:
@@ -43,15 +51,8 @@ def actor_for(user_id: UUID, tenant_id: str) -> ActorContext:
     return ActorContext(actor_id=str(user_id), tenant_id=tenant_id, permissions=PERMISSIONS)
 
 
-def allotment_ref(user_id: UUID) -> str:
-    return f"chatlpt-allot-{user_id}"
-
-
-def _allotted_another_amount(refusal: EngineError) -> bool:
-    """Whether the user's one reference holds a finished allotment, of the amount configured then. One that
-    never finished may not have been funded, so it does not count."""
-    held = refusal.operation if isinstance(refusal, OperationConflict) else None
-    return held is not None and held.command == "allot" and held.state == "done"
+def allotment_ref(user_id: UUID, amount_usd: Decimal) -> str:
+    return f"chatlpt-allot-{user_id}-{amount_usd}"
 
 
 class EngineActors:
@@ -89,23 +90,33 @@ class EngineActors:
             actor_id=str(user_id),
             amount=self._amount,
             label=f"chatlpt/{user_id}",
-            operation_ref=allotment_ref(user_id),
+            operation_ref=allotment_ref(user_id, self._amount.amount),
         )
         try:
             await self._payments.allot(self._admin, request)
         except AlreadyAllotted:
-            return  # allotted before, under another reference (an operator's): it pays as it is
+            return  # allotted before, as another amount or by an operator: it pays as it is
         except OperationInProgress as exc:
             raise ChatUnavailable("Your network allowance is being set up. Try again shortly.") from exc
         except EngineError as exc:
-            if _allotted_another_amount(exc):
-                return  # allotted before the amount changed: it pays as it is
+            waits = isinstance(exc, ProviderUnavailable)  # anything else is an answer, and an admin's to mend
+            held = isinstance(exc, ProviderError) and exc.status_code == 409
             _LOG.warning(
                 "allotment failed",
-                extra={"event": "engine.allot_failed", "user_id": str(user_id), "error": type(exc).__name__},
+                extra={
+                    "event": "engine.allot_failed",
+                    "user_id": str(user_id),
+                    "amount_usd": str(self._amount.amount),
+                    "error": type(exc).__name__,
+                    "reason": str(exc),
+                    "mend": MEND if held else None,
+                },
             )
-            refused = ChatUnavailable(f"ChatLPT could not set up your network allowance: {exc}")
-            waits = isinstance(exc, ProviderUnavailable)  # anything else is an answer, and an admin's to mend
+            refused = ChatUnavailable(
+                "Your network allowance could not be set up just now. Try again in a few minutes."
+                if waits
+                else "Your network allowance could not be set up. Please contact an admin."
+            )
             refused.failure = JobFailure(category="payment", recovery="retry" if waits else "admin")
             raise refused from exc
         _LOG.info(

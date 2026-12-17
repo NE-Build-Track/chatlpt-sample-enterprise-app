@@ -1,7 +1,9 @@
 """BufferedEngineChat over builder-core's FakeEngine: readiness, the paid call, model info, costs, errors."""
 
+import base64
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,7 +30,9 @@ from livepeer_builder.testing import (
     make_engine,
     runner,
 )
+from livepeer_builder.testing import FixedClock as EngineClock
 
+from chatlpt.adapters import engine_actors as engine_actors_module
 from chatlpt.adapters.engine import CHAT_PATH, MODELS_PATH, BufferedEngineChat
 from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.contracts import ChatParams, ChatTurn, TokenUsage
@@ -195,7 +199,7 @@ async def test_a_users_first_paid_call_allots_them_once_from_the_tenants_grant()
         str(user),
         Decimal("0.25"),
     )
-    assert request.operation_ref == f"chatlpt-allot-{user}"
+    assert request.operation_ref == f"chatlpt-allot-{user}-0.25"
     [admin] = allotments.admins
     assert admin.credential_kind == "tenant_admin" and admin.tenant_id == TENANT
 
@@ -236,29 +240,96 @@ async def test_an_actor_allotted_by_an_operator_pays_as_it_is() -> None:
     assert reply.job_id is not None
 
 
-async def test_a_new_allotment_amount_leaves_everyone_already_allotted_able_to_pay() -> None:
-    """ChatLPT asks again for each user after a restart. The engine's own ledger refuses the reference once
-    the amount differs, and the user keeps the allocation they have."""
-    user = UUID(int=3)
-    async with make_engine() as engine:
-        for amount in ("0.25", "5"):  # a restart with another CHATLPT_USER_ALLOTMENT_USD
-            actors = EngineActors(engine.payments, tenant_id="default", allotment_usd=Decimal(amount))
-            actor = await actors.payer(user)
-        key = await engine.payments.credential(actor)
-        allowance = await engine.payments.read_allowance(key.allocation_id)
-    assert key.token and allowance.granted is not None
-    assert allowance.granted.amount == Decimal("0.25")
+class Clearinghouse(FakeAllocationManager):
+    """Holds ChatLPT's grant. ``lose_next`` applies the next allotment and loses its answer."""
+
+    lose_next = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.add_grant("default", 10)
+
+    async def create_key_for_grant(self, *args: Any, **kwargs: Any) -> Any:
+        key = await super().create_key_for_grant(*args, **kwargs)
+        if self.lose_next:
+            self.lose_next = False
+            raise ProviderUnavailable("timed out")
+        return key
 
 
-async def test_an_unfinished_allotment_of_another_amount_is_unavailable() -> None:
-    """It may never have been funded, so the user is not taken as allotted."""
-    provider = FakeAllocationManager()
-    provider.add_grant("default")
-    provider.fail_once("create_key_for_grant", ProviderUnavailable("timed out"))
-    supply = EngineSupply(allocation_manager=provider, grants_manager=provider)
-    async with make_engine(supply=supply) as engine:
-        for amount, refused in (("0.25", "timed out"), ("5", "another request")):
+class Restarts:
+    """ChatLPT started again and again on one database file and one clearinghouse (#15)."""
+
+    def __init__(self, folder: Path) -> None:
+        self.clearinghouse = Clearinghouse()
+        self.clock = EngineClock()
+        self._settings = {
+            "database_url": f"sqlite+aiosqlite:///{folder / 'engine.db'}",
+            "secret_key": base64.urlsafe_b64encode(bytes(32)).decode(),
+        }
+
+    async def granted(self, user: UUID, amount: str) -> Decimal:
+        """Start with ``amount`` configured and have ``user`` pay: what their allocation was granted."""
+        supply = EngineSupply(
+            allocation_manager=self.clearinghouse, grants_manager=self.clearinghouse, clock=self.clock
+        )
+        async with make_engine(supply=supply, **self._settings) as engine:
             actors = EngineActors(engine.payments, tenant_id="default", allotment_usd=Decimal(amount))
-            with pytest.raises(ChatUnavailable, match=refused):
-                await actors.payer(UUID(int=3))
-    assert provider.allocations == {}
+            key = await engine.payments.credential(await actors.payer(user))
+            allowance = await engine.payments.read_allowance(key.allocation_id)
+        assert key.token and allowance.granted is not None
+        return Decimal(allowance.granted.amount)
+
+
+OLD, NEW = UUID(int=3), UUID(int=4)
+
+
+async def test_a_new_allotment_amount_is_for_new_users_only(tmp_path: Path) -> None:
+    """Over real restarts and the engine's own ledger: who was allotted keeps paying and is given nothing more;
+    who comes later gets the new amount, once."""
+    app = Restarts(tmp_path)
+    assert await app.granted(OLD, "0.25") == Decimal("0.25")
+    for _ in range(2):
+        assert await app.granted(OLD, "0.5") == Decimal("0.25")
+        assert await app.granted(NEW, "0.5") == Decimal("0.5")
+    assert app.clearinghouse.unallocated("default") == Decimal("9.25")
+
+
+async def test_a_user_allotted_before_the_reference_named_the_amount_keeps_paying(tmp_path: Path) -> None:
+    app = Restarts(tmp_path)
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(engine_actors_module, "allotment_ref", lambda user, _: f"chatlpt-allot-{user}")
+        assert await app.granted(OLD, "0.25") == Decimal("0.25")
+    assert await app.granted(OLD, "0.25") == Decimal("0.25")
+    assert await app.granted(OLD, "0.5") == Decimal("0.25")
+    assert app.clearinghouse.unallocated("default") == Decimal("9.75")
+
+
+async def test_an_allotment_that_never_arrived_is_made_at_the_new_amount(tmp_path: Path) -> None:
+    app = Restarts(tmp_path)
+    app.clearinghouse.fail_once("create_key_for_grant", ProviderUnavailable("timed out"))
+    with pytest.raises(ChatUnavailable, match="Try again in a few minutes"):
+        await app.granted(OLD, "0.25")
+    assert await app.granted(OLD, "0.5") == Decimal("0.5")
+    assert app.clearinghouse.unallocated("default") == Decimal("9.5")
+
+
+async def test_an_allotment_whose_answer_was_lost_needs_its_own_amount_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The clearinghouse made it, so another amount is refused and never paid twice. The user is sent to an
+    admin, and the log says what to do; doing it works."""
+    app = Restarts(tmp_path)
+    app.clearinghouse.lose_next = True
+    with pytest.raises(ChatUnavailable):
+        await app.granted(OLD, "0.25")
+    caplog.clear()
+    with pytest.raises(ChatUnavailable, match="contact an admin") as refused:
+        await app.granted(OLD, "0.5")
+    assert refused.value.failure is not None and refused.value.failure.recovery == "admin"
+    [line] = [vars(r) for r in caplog.records if vars(r).get("event") == "engine.allot_failed"]
+    assert line["mend"] == engine_actors_module.MEND and "idempotency key" in line["reason"]
+    app.clock.advance(3600)  # the first attempt is no longer taken to be running
+    assert await app.granted(OLD, "0.25") == Decimal("0.25")
+    assert await app.granted(OLD, "0.5") == Decimal("0.25")
+    assert app.clearinghouse.unallocated("default") == Decimal("9.75")
