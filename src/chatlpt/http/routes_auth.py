@@ -81,9 +81,12 @@ def auth_router(
         app.attempts.hit(*keys)
 
     def client_ip(request: Request) -> str:
+        """Who is asking. Each of our proxies adds the address it was called from on the right, so the entry
+        the outermost one wrote is the client; what stands left of it is the client's own claim."""
         if app.settings.trust_forwarded_for:
-            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-            if forwarded:
+            entries = ",".join(request.headers.getlist("x-forwarded-for")).split(",")
+            hops = app.settings.trusted_proxy_hops
+            if len(entries) >= hops and (forwarded := entries[-hops].strip()):
                 return forwarded
         return request.client.host if request.client else "unknown"
 

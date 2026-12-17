@@ -212,13 +212,19 @@ async def test_images_round_trip_group_and_expire(app_store: AppStore) -> None:
     )
     totals = await app_store.conversation_totals(conversation.id)
     assert totals.images == 1 and totals.replies == 0
+    other = image.model_copy(update={"id": uuid4()})
+    await app_store.add_image(other, f"{other.id}.jpg")
     assert await app_store.images_older_than(NOW) == []
     old = await app_store.images_older_than(NOW + timedelta(days=1))
-    assert [i.id for i, _ in old] == [image.id]
+    assert {i.id for i, _ in old} == {image.id, other.id}
     await app_store.mark_image_expired(image.id)
     expired = await app_store.get_image(image.id)
     assert expired is not None and expired[0].expired
-    assert await app_store.images_older_than(NOW + timedelta(days=1)) == []
+    assert [i.id for i, _ in await app_store.images_older_than(NOW + timedelta(days=1))] == [other.id]
+    # deleting the chat names the files left to delete: not one that expired, whose file is gone already
+    assert await app_store.delete_conversation(conversation.id) == [f"{other.id}.jpg"]
+    assert await app_store.get_image(other.id) is None
+    assert await app_store.delete_conversation(conversation.id) == []
 
 
 async def test_voice_calls_and_their_spoken_messages(app_store: AppStore) -> None:

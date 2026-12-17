@@ -220,6 +220,35 @@ async def test_login_and_claim_attempts_are_rate_limited() -> None:
         assert again.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("hops", "seen", "limited"),
+    [
+        (1, "10.0.0.{i}, 203.0.113.9", True),  # the client's own entries are on the left, and not believed
+        (1, "203.0.113.{i}", False),  # the proxy's entry: each person has their own count
+        (2, "10.0.0.{i}, 203.0.113.9, 192.0.2.1", True),
+        (2, "203.0.113.{i}, 192.0.2.1", False),
+        (2, "203.0.113.{i}", True),  # fewer entries than proxies: it did not come through them all
+    ],
+)
+async def test_the_address_limit_counts_the_entry_our_own_proxy_wrote(
+    hops: int, seen: str, limited: bool
+) -> None:
+    app = make_app("/nonexistent", {})
+    app.settings = app.settings.model_copy(update={"trust_forwarded_for": True, "trusted_proxy_hops": hops})
+    async with oauth_client(app) as client:
+        statuses = {
+            (
+                await client.post(
+                    "/api/auth/login",
+                    json={"email": f"p{i}@example.com", "password": "nope"},
+                    headers={"x-forwarded-for": seen.format(i=i)},
+                )
+            ).status_code
+            for i in range(25)
+        }
+    assert (429 in statuses) is limited
+
+
 def test_sign_in_needs_a_public_url_the_providers_can_return_to(caplog: pytest.LogCaptureFixture) -> None:
     for bad in ("http://chat.example.com", "ftp://x", "not a url"):
         app = make_app("/nonexistent", {"google": FakeProvider()})

@@ -28,6 +28,7 @@ from livepeer_builder import (
 from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.adapters.engine_failures import failure_from, unpayable
 from chatlpt.adapters.envelope import read_envelope
+from chatlpt.adapters.images import IMAGE_TYPES
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
 _LOG = logging.getLogger(__name__)
@@ -48,7 +49,10 @@ class EngineImageResult:
         self.height = int(first.get("height") or 0)
         seed = output.get("seed")
         self.seed = seed if isinstance(seed, int) else None
-        self.content_type = str(first.get("content_type") or "image/jpeg")
+        # served back from ChatLPT's own origin, so never a type a browser would run
+        self.content_type = str(first.get("content_type") or "image/jpeg").partition(";")[0].strip().lower()
+        if self.content_type not in IMAGE_TYPES:
+            raise ReplyFailed("the image app's answer is not an image", payment_sent=True)
         flags = output.get("has_nsfw_concepts")
         self.flagged = bool(flags[0]) if isinstance(flags, list) and flags else False
         self.job_id = job_id

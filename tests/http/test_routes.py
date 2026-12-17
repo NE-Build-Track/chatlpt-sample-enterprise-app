@@ -243,7 +243,13 @@ async def test_image_route_serves_the_owner_only(
         served.status_code == 200
         and served.content.startswith(b"\xff\xd8")
         and served.headers["content-type"] == "image/jpeg"
+        and served.headers["x-content-type-options"] == "nosniff"
     )
+    # a row kept before only image types were taken is served as bytes, never as a page
+    image, path = application.store.images[UUID(image_id)]
+    application.store.images[UUID(image_id)] = (image.model_copy(update={"content_type": "text/html"}), path)
+    old = await client.get(f"/api/images/{image_id}")
+    assert old.headers["content-type"] == "application/octet-stream"
     detail = await client.get(f"/api/conversations/{conversation_id}")
     kinds = [(m["kind"], len(m["images"])) for m in detail.json()["messages"]]
     assert kinds == [("text", 0), ("tool_call", 1), ("text", 0)]

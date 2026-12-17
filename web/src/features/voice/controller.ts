@@ -68,6 +68,7 @@ export class VoiceController {
     } catch {
       return this.finish("setup_failed", "ChatLPT needs your microphone for a voice chat.");
     }
+    if (this.ended) return this.mic.stop(); // hung up while the browser was asking: nothing was started
     let started: VoiceStarted;
     try {
       started = await this.deps.start(conversationId);

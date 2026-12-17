@@ -10,11 +10,17 @@ from livepeer_builder import ActorApi, EngineSettings
 from livepeer_builder.testing import FakeEngine
 from pydantic import SecretStr, ValidationError
 
+from chatlpt.adapters.engine import BufferedEngineChat
 from chatlpt.adapters.oauth import TenantClaim
+from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.config import Settings
+from chatlpt.contracts import UNKNOWN_MODEL, ModelInfo
 from chatlpt.runtime import Application, package_version
 from chatlpt.runtime.engine import build_engine
+from chatlpt.runtime.price_check import ChatPriceCheck
 from chatlpt.testing import FixedClock, MemoryStore, PlainHasher, StaticPrices
+from tests.unit.engine_payments import engine_actors
+from tests.unit.test_engine_backend import APP, engine_with
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -201,41 +207,106 @@ async def test_the_picture_app_its_format_and_its_price_file_must_agree(tmp_path
         await app.stop()
 
 
-async def test_the_chat_price_file_must_price_the_model_the_chat_app_is_served_by(tmp_path: Path) -> None:
-    """D41: the price file and the chat app are two settings about one model. With discovery answered and
-    naming another model, the app refuses to start rather than charge one model's price for another's
-    replies; with discovery silent (no engine, or no answer yet) there is nothing to compare."""
-    from datetime import UTC, datetime
+class Advertised:
+    """Discovery's answer about the chat app's model, as it changes."""
 
-    from chatlpt.adapters.pricing import FilePriceSource
-    from chatlpt.contracts import ModelInfo
-    from chatlpt.runtime import app as app_module
+    def __init__(self, name: str | None = None) -> None:
+        self.name = name
 
-    settings = Settings(
-        database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
-        session_secret=SecretStr("s"),
-        pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
-        tenant_id="grant-1",
-    )
-    priced = FilePriceSource(Path(settings.pricing_file)).table()
-
-    class Silent:
-        def model_from_discovery(self, app: str) -> ModelInfo | None:
+    def model_from_discovery(self, app: str) -> ModelInfo | None:
+        if self.name is None:
             return None
+        return ModelInfo(app=app, model_id=self.name, max_model_len=16384, observed_at=FixedClock().now())
 
-    class OtherModel:
-        def model_from_discovery(self, app: str) -> ModelInfo | None:
-            return ModelInfo(
-                app=app,
-                model_id="qwen2.5-7b-instruct",
-                max_model_len=16384,
-                observed_at=datetime(2026, 12, 15, tzinfo=UTC),
-            )
+    def thinks(self, app: str) -> bool:
+        return True
 
-    app_module._check_chat_model(settings, priced, None)  # discovery silent: nothing to compare
-    app_module._check_chat_model(settings, priced, Silent().model_from_discovery(settings.chat_app))
-    with pytest.raises(ValueError, match=r"prices qwen3.8-27b.*served by qwen2.5-7b-instruct"):
-        app_module._check_chat_model(settings, priced, OtherModel().model_from_discovery(settings.chat_app))
+
+def price_check(source: Advertised | None) -> ChatPriceCheck:
+    settings = Settings(pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"))
+    return ChatPriceCheck(settings, FilePriceSource(Path(settings.pricing_file)).table(), source)
+
+
+def test_the_chat_price_file_must_price_the_model_the_chat_app_is_served_by() -> None:
+    """D41: the price file and the chat app are two settings about one model."""
+    assert price_check(None).fault() is None  # no engine: nothing to compare
+    assert price_check(Advertised()).fault() is None  # discovery has not answered
+    assert price_check(Advertised("Qwen3.8-27B")).fault() is None
+    fault = price_check(Advertised("qwen2.5-7b-instruct")).fault()
+    assert fault is not None and "prices qwen3.8-27b" in fault and "served by qwen2.5-7b-instruct" in fault
+
+
+def test_a_runner_that_does_not_name_its_model_is_no_mismatch() -> None:
+    assert price_check(Advertised(UNKNOWN_MODEL)).fault() is None
+
+
+def test_the_check_is_made_when_discovery_first_names_a_model(caplog: pytest.LogCaptureFixture) -> None:
+    source = Advertised()
+    check = price_check(source)
+    assert check.refusal() is None
+    source.name = "qwen2.5-7b-instruct"  # its first answer came after the start
+    refusal = check.refusal()
+    assert refusal is not None and "CHATLPT" not in refusal  # a user reads it: no settings in it
+    assert check.refusal() == refusal
+    assert [getattr(r, "event", None) for r in caplog.records] == [
+        "billing.price_model_mismatch"
+    ]  # said once
+    source.name = "Qwen3.8-27B"
+    assert check.refusal() is None
+    source.name = "another"  # judged once: a runner that changes later is the warnings' to tell (D41)
+    assert check.refusal() is None
+
+
+async def test_a_known_mismatch_refuses_the_start_and_a_late_one_turns_chat_off(tmp_path: Path) -> None:
+    app = Application(
+        Settings(session_secret=SecretStr("s")),
+        store=MemoryStore(),
+        backend=None,
+        clock=FixedClock(),
+        hasher=PlainHasher(),
+        prices=StaticPrices(),
+        oauth={},
+        price_check=price_check(Advertised("qwen2.5-7b-instruct")),
+    )
+    with pytest.raises(ValueError, match=r"served by qwen2\.5-7b-instruct"):
+        await app.start()
+    await app.stop()
+
+    source = Advertised()
+    chat = BufferedEngineChat(
+        engine_with(),
+        engine_actors(),
+        FixedClock(),
+        app=APP,
+        refuses=price_check(source).refusal,
+    )
+    assert chat.ready() == (True, None)
+    source.name = "qwen2.5-7b-instruct"
+    available, reason = chat.ready()
+    assert not available and reason is not None
+
+
+async def test_the_price_check_is_wired_to_discovery_and_to_the_chat_backend(tmp_path: Path) -> None:
+    app = await Application.from_settings(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/app.db",
+            images_dir=str(tmp_path / "images"),
+            session_secret=SecretStr("s"),
+            pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"),
+            tenant_id="grant-1",
+        ),
+        engine_settings(tmp_path, signer_url=SIGNER, discovery_url=DISCOVERY),
+    )
+    try:
+        assert app._price_check.fault() is None  # discovery has not answered
+        named = Advertised("qwen2.5-7b-instruct").model_from_discovery(app.settings.chat_app)
+        discovered: Any = app.context._metadata
+        discovered._models = {app.settings.chat_app: named}
+        assert "served by qwen2.5-7b-instruct" in (app._price_check.fault() or "")
+        backend: Any = app.backend
+        assert backend._refuses() is not None
+    finally:
+        await app.stop()
 
 
 async def test_runtime_picks_the_streaming_adapter_when_the_engine_streams(tmp_path: Path) -> None:

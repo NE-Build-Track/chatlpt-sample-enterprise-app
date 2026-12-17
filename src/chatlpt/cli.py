@@ -28,6 +28,9 @@ from chatlpt.runtime import Application, engine_settings_from_env, package_versi
 from chatlpt.runtime.logging import configure_logging
 from chatlpt.store import SqlStore, current_revision, head_revision, upgrade
 
+# At a stop, how long open connections may take before uvicorn cuts them. Replies go on without theirs, for as
+# long as ``services/reply_tasks.py`` gives them (tests/structure/test_settings.py adds up every wait).
+CONNECTIONS_S = 5
 WS_MAX_SIZE = 1024 * 1024  # a voice call's browser frame; the relay refuses one over its own, smaller limit
 
 
@@ -148,6 +151,7 @@ async def _serve(_: argparse.Namespace) -> None:
                 log_config=None,
                 access_log=False,
                 ws_max_size=WS_MAX_SIZE,
+                timeout_graceful_shutdown=CONNECTIONS_S,
             )
         )
         await server.serve()

@@ -51,6 +51,7 @@ async def app_with_images(
         retention=timedelta(days=30),
     )
     application.chat._images = application.images
+    application.conversations._files = image_files  # the app gives both services the same files
     return application
 
 
@@ -184,7 +185,11 @@ async def test_image_failure_marks_the_tool_message_failed(
     user = await app.auth.signup(NewUser(email="f@example.com", password="correct horse"))
     conversation = await app.conversations.create(user)
     backend.scripts = [
-        [ReplyChunk(kind="tool_call", tool_call=DRAW), ReplyChunk(kind="done", finish_reason="tool_calls")]
+        [
+            ReplyChunk(kind="tool_call", tool_call=DRAW),
+            ReplyChunk(kind="usage", usage=TokenUsage(prompt_tokens=300, completion_tokens=40)),
+            ReplyChunk(kind="done", finish_reason="tool_calls"),
+        ]
     ]
     image_backend.fail_with = ReplyFailed("runner 500", payment_sent=True)
     events = await collect(app.chat.start_reply(user, conversation.id, NewMessage(content="draw")))
@@ -195,6 +200,80 @@ async def test_image_failure_marks_the_tool_message_failed(
         and tool_message.kind == "tool_call"
         and "runner 500" in (tool_message.error or "")
     )
+    # the reply that asked for it ran and was paid for: its job and tokens stay known (D29), uncharged
+    assert tool_message.job_id == backend.job_ids[0] and tool_message.orchestrator_url
+    assert tool_message.usage == TokenUsage(prompt_tokens=300, completion_tokens=40)
+    assert tool_message.retail is None and store.records == {}
+    assert (await app.jobs.get(user, tool_message.id)).job_id == backend.job_ids[0]
+
+
+async def test_deleting_a_chat_deletes_its_pictures_files_and_no_others(
+    app_with_images: Application, backend: ScriptedBackend, image_files: MemoryImageFiles
+) -> None:
+    app = app_with_images
+    user = await app.auth.signup(NewUser(email="del@example.com", password="correct horse"))
+    drawn = []
+    for _ in range(3):
+        conversation = await app.conversations.create(user)
+        backend.scripts = [
+            [
+                ReplyChunk(kind="tool_call", tool_call=DRAW),
+                ReplyChunk(kind="done", finish_reason="tool_calls"),
+            ]
+        ]
+        events = await collect(app.chat.start_reply(user, conversation.id, NewMessage(content="draw")))
+        drawn.append((conversation, next(e.image.id for e in events if e.image)))
+    (gone, first), (missing, second), (_, third) = drawn
+    assert set(image_files.files) == {f"{i}.jpg" for i in (first, second, third)}
+    await app.conversations.delete(user, gone.id)
+    assert set(image_files.files) == {f"{i}.jpg" for i in (second, third)}
+    del image_files.files[f"{second}.jpg"]
+    await app.conversations.delete(user, missing.id)  # a file that is already gone is no failure
+    assert await app.conversations.delete_older(user, None) == 1 and image_files.files == {}
+
+
+async def test_a_file_that_cannot_be_deleted_does_not_keep_the_chat(
+    app_with_images: Application,
+    backend: ScriptedBackend,
+    image_files: MemoryImageFiles,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = app_with_images
+    user = await app.auth.signup(NewUser(email="ro@example.com", password="correct horse"))
+    conversation = await app.conversations.create(user)
+    backend.scripts = [
+        [ReplyChunk(kind="tool_call", tool_call=DRAW), ReplyChunk(kind="done", finish_reason="tool_calls")]
+    ]
+    await collect(app.chat.start_reply(user, conversation.id, NewMessage(content="draw")))
+
+    def refuse(_: str) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(image_files, "delete", refuse)
+    await app.conversations.delete(user, conversation.id)
+    assert await app.conversations.list_for(user) == []
+    assert "images.delete_failed" in [getattr(r, "event", None) for r in caplog.records]
+
+
+async def test_a_picture_whose_chat_was_deleted_while_it_was_drawn_leaves_no_file(
+    app_with_images: Application,
+    store: MemoryStore,
+    image_backend: ScriptedImageBackend,
+    image_files: MemoryImageFiles,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = app_with_images
+    user = await app.auth.signup(NewUser(email="mid@example.com", password="correct horse"))
+    conversation = await app.conversations.create(user)
+
+    async def gone(*_: object) -> None:
+        raise RuntimeError("no such conversation")
+
+    monkeypatch.setattr(store, "add_image", gone)
+    with pytest.raises(RuntimeError):
+        await app.images.generate(user, conversation, uuid4(), "a fox", None)
+    assert image_files.files == {} and store.records == {}
 
 
 async def test_open_image_is_owner_only_and_retention_expires_files(

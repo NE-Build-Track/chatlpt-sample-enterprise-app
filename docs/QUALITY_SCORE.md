@@ -16,9 +16,9 @@ debt), B (tested, minor debt), C (works, gaps), D (scaffold), – (not started).
 | Jobs in every mode | B | Settling tested at every point a process can stop, on SQLite and on builder-core's real engine over fakes; nothing run live, and no browser test (plan 12) |
 | Store and migrations | B | Contract suite runs on SQLite and the in-memory fake; migration drift test |
 | HTTP and SSE | B | Routes, CSRF, ownership and the SSE frame format tested |
-| UI | C | Builds, typed, zod at the boundary; verified in a real browser by screenshot; no automated browser test yet |
+| UI | C | Builds, typed, zod at the boundary; the chat page, voice controller and jobs pages tested in jsdom; verified in a real browser by hand; no automated browser test yet |
 | Deploy and images | B | The full stack ran end to end with paid replies (evidence 2026-10-19); first-run script not yet exercised (T5) |
-| Streaming (builder-core) | B | Implemented and shown live on the branch; awaiting Mike's and Josh's review |
+| Streaming (builder-core) | B | Merged in builder-core and pinned (D2); every reply uses it |
 
 ## Test coverage
 

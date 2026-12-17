@@ -57,7 +57,8 @@ from chatlpt.utils import new_id
 
 _LOG = logging.getLogger(__name__)
 MIN_CALL_S = 10  # less voice time left than this today, and no call starts
-DRAIN_S = 10.0
+DRAIN_S = 8.0  # how long a hang-up waits for its call, and a shutdown for every call, to end by itself
+GIVE_UP_S = 2.0  # and then, at a shutdown, how long ending the rest may take
 SOCKET_PATH = "/api/voice/calls/{call_id}/socket"
 # WebSocket close codes the browser can tell apart (4000-4999 are the application's own)
 CLOSE_NORMAL = 1000
@@ -101,6 +102,7 @@ class VoiceService:
         self._stops: dict[UUID, VoiceEnding] = {}  # an ending asked for before the relay ran
         self._done: dict[UUID, asyncio.Event] = {}
         self._watchdogs: dict[UUID, asyncio.Task[None]] = {}
+        self._settling: set[asyncio.Task[None]] = set()  # ended calls whose pictures are still being drawn
         self._user_locks: dict[UUID, asyncio.Lock] = {}
         self._call_locks: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()  # kept while used
 
@@ -246,12 +248,22 @@ class VoiceService:
             )
         finally:
             first_audio_ms = None if relay is None else relay.first_audio_ms
-            ended = await asyncio.shield(self._finish(call.id, ending, link, first_audio_ms))
-            extra = {} if message is None else {"message": message}
-            await client.send(chatlpt_event("ended", call=ended, **extra))
-            await client.close(close_code, ending)
-            if relay is not None:
-                await relay.settle()
+            try:
+                ended = await asyncio.shield(self._finish(call.id, ending, link, first_audio_ms))
+                extra = {} if message is None else {"message": message}
+                await client.send(chatlpt_event("ended", call=ended, **extra))
+                await client.close(close_code, ending)
+            finally:
+                if relay is not None:
+                    await self._settle(relay)
+
+    async def _settle(self, relay: VoiceRelay) -> None:
+        """Wait for the pictures an ended call still draws, in a task of its own: at a shutdown the server
+        cancels the socket's handler first, and they still have the rest of ``drain``'s time."""
+        settling = asyncio.create_task(relay.settle())
+        self._settling.add(settling)
+        settling.add_done_callback(self._settling.discard)
+        await asyncio.shield(settling)
 
     async def _go_live(self, call: VoiceCall) -> bool:
         """Keep the call as live. False when a shutdown gave up waiting for it and ended its row."""
@@ -296,18 +308,26 @@ class VoiceService:
         return len(left)
 
     async def drain(self) -> None:
-        """At shutdown: every call ends with the engine's own reason, before the engine stops."""
+        """At shutdown: every call ends with the engine's own reason, before the engine stops. It takes at
+        most ``DRAIN_S`` and ``GIVE_UP_S``: a row still open after that is ended at the next start."""
         for watchdog in self._watchdogs.values():
             watchdog.cancel()
         self._watchdogs.clear()
-        for call in await self._calls.active_calls():
-            if await self._finish_waiting(call.id, "engine_stopped") is None:
-                self._stop(call.id, "engine_stopped")
-        if waits := [e.wait() for e in self._done.values()]:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.gather(*waits), DRAIN_S)
-        for call in await self._calls.active_calls():  # what did not end in time
-            await self._finish(call.id, "engine_stopped")
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(DRAIN_S):
+                for call in await self._calls.active_calls():
+                    if await self._finish_waiting(call.id, "engine_stopped") is None:
+                        self._stop(call.id, "engine_stopped")
+                await asyncio.gather(*(e.wait() for e in list(self._done.values())))
+                if self._settling:
+                    await asyncio.wait(self._settling)
+        for settling in self._settling:
+            settling.cancel()  # its picture is ended, not left as if it were still drawn
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(GIVE_UP_S):
+                await asyncio.gather(*self._settling, return_exceptions=True)
+                late = await self._calls.active_calls()  # together: one that hangs holds up no other
+                await asyncio.gather(*(self._finish(call.id, "engine_stopped") for call in late))
 
     # the one cleanup path
     async def _finish(

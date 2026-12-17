@@ -227,10 +227,15 @@ class SqlStore(SqlJobs):
                 update(t.conversations).where(t.conversations.c.id == str(conversation_id)).values(values)
             )
 
-    async def delete_conversation(self, conversation_id: UUID) -> None:
+    async def delete_conversation(self, conversation_id: UUID) -> list[str]:
+        kept = select(t.images.c.path).where(
+            t.images.c.conversation_id == str(conversation_id), t.images.c.expired_at.is_(None)
+        )
         async with self.engine.begin() as conn:
+            paths = [str(path) for path in (await conn.execute(kept)).scalars()]
             await conn.execute(delete(t.messages).where(t.messages.c.conversation_id == str(conversation_id)))
             await conn.execute(delete(t.conversations).where(t.conversations.c.id == str(conversation_id)))
+        return paths
 
     async def add_message(self, message: Message) -> None:
         async with self.engine.begin() as conn:

@@ -16,9 +16,9 @@ page.on("response", async (res) => {
 });
 await page.goto(`${base}/`, { waitUntil: "networkidle" });
 await page.getByRole("button", { name: "New chat" }).click();
-await page.waitForURL(/\/c\//, { timeout: 15000 });
 await page.getByLabel("Message").fill(prompt);
 await page.getByRole("button", { name: "Send" }).click();
+await page.waitForURL(/\/c\//, { timeout: 15000 }); // the chat is created with its first message
 const started = Date.now();
 while (Date.now() - started < 120000) {
   const text = await page.locator("main").innerText();

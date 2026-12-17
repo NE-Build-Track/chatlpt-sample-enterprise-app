@@ -14,14 +14,14 @@ flowchart TB
         PROV["protocols (ports)"]
         AD["adapters: engine, oauth, passwords, pricing"]
         ST["store: SQLite (chatlpt.db)"]
-        subgraph Engine["livepeer-builder (embedded, streaming branch)"]
+        subgraph Engine["livepeer-builder (embedded, releases/m4)"]
             ENG["BuilderEngine: discovery, jobs, payments, costs"]
             EST["store: SQLite (livepeer-builder.db)"]
         end
     end
     Signer["node remote signer"]
     Bat["Clearinghouse Batteries"]
-    Orch["Orchestrators running the app chat"]
+    Orch["Orchestrators running the chat app"]
     IdP["Google (OIDC) / GitHub (OAuth 2.0) / the company's issuer (OIDC)"]
     Browser -->|"session cookie"| HTTP --> RT --> SVC --> PROV
     AD -.implements.-> PROV
@@ -79,9 +79,9 @@ Each third-party package is confined to one module (enforced by `tests/structure
 | --- | --- | --- |
 | Identity | `services/auth.py`, `services/company.py`, `services/links.py`, `adapters/oauth.py`, `adapters/passwords.py`, `runtime/company.py` | [chatlpt.md#accounts](docs/product-specs/chatlpt.md#accounts), [enterprise sign-in](docs/guides/enterprise-sign-in.md) |
 | Conversations | `services/conversations.py` | [chatlpt.md#chat](docs/product-specs/chatlpt.md#chat) |
-| Chat (a reply) | `services/chat.py`, `adapters/engine.py` | [chatlpt.md#chat](docs/product-specs/chatlpt.md#chat), [streaming](docs/design-docs/streaming-through-the-engine.md) |
+| Chat (a reply) | `services/chat.py`, `services/reply_tasks.py`, `adapters/engine.py` | [chatlpt.md#chat](docs/product-specs/chatlpt.md#chat), [streaming](docs/design-docs/streaming-through-the-engine.md) |
 | Context window | `services/context.py` | [decisions D14](docs/design-docs/decisions.md) |
-| Billing (two books) | `services/billing.py`, `adapters/pricing.py` | [chatlpt.md#usage-and-cost](docs/product-specs/chatlpt.md#usage-and-cost) |
+| Billing (two books) | `services/billing.py`, `adapters/pricing.py`, `runtime/price_check.py` | [chatlpt.md#usage-and-cost](docs/product-specs/chatlpt.md#usage-and-cost) |
 | Images (model-driven) | `services/images.py`, `adapters/engine.py` (`EngineImages`), `adapters/images.py` | [decisions D25](docs/design-docs/decisions.md) |
 | Jobs in every mode | `services/background.py` (async pictures), `services/jobs.py` (the history), `services/failures.py`, `adapters/engine_jobs.py`, `store/jobs.py` | [chatlpt.md#jobs](docs/product-specs/chatlpt.md#jobs) |
 | MCP apps | `http/mcp.py`, `adapters/engine_auth.py`, `services/links.py` | [chatlpt.md#other-apps](docs/product-specs/chatlpt.md#other-apps) |
@@ -116,7 +116,9 @@ Each third-party package is confined to one module (enforced by `tests/structure
 4. Chunks are forwarded to the browser as server-sent events **and** accumulated. If the browser
    disconnects, the service keeps consuming so the paid reply is still saved.
 5. On completion the assistant message is stored with the job id, token counts and the retail cost
-   computed from the price table. A failed reply that was paid keeps its job id too. The engine is
+   computed from the price table, in one step that a shutdown does not cut. A failed reply keeps its job id and
+   its tokens too, and is not charged. `services/reply_tasks.py` owns the replies' tasks: a stop gives them
+   10 s, then ends the rest `uncertain` with what is known of them. The engine is
    told the token counts through `report_usage`.
 6. Network cost is never stored, and never sent to a user. `services/network.py` reads it from the engine:
    `costs.summary` per user for the admin page and an admin's `chatlpt_usage`, and `costs.for_job` for each reply

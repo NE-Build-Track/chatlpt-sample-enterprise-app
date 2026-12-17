@@ -11,7 +11,7 @@ import pytest
 from livepeer_builder import JobRequest, Runner
 from livepeer_builder.testing import Fails, FakeEngine, Raises, Reply, runner
 
-from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages
+from chatlpt.adapters.engine_images import EngineImages, EngineOpenAIImages, picture_from
 from chatlpt.adapters.images import LocalImageFiles
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.config import Settings
@@ -46,6 +46,68 @@ async def test_local_files_fetch_save_path_delete(tmp_path: Path) -> None:
     files.delete(relative)
     assert not (tmp_path / "img" / relative).exists()
     files.delete(relative)  # idempotent
+
+
+async def test_a_picture_is_read_only_up_to_the_limit(tmp_path: Path) -> None:
+    """The runner chooses the URL, so its answer's size is not to be trusted: not by its header, and not read
+    whole before it is measured."""
+    sent = 0
+
+    async def endless() -> Any:
+        nonlocal sent
+        for _ in range(100):
+            sent += 1
+            yield b"x" * (1024 * 1024)
+
+    files = LocalImageFiles(
+        tmp_path, transport=httpx.MockTransport(lambda _: httpx.Response(200, content=endless()))
+    )
+    with pytest.raises(ReplyFailed, match="25 MB"):
+        await files.fetch("https://v3.fal.media/files/endless.jpg")
+    assert sent <= 27
+
+
+async def test_a_redirect_is_followed_on_the_same_host_only(tmp_path: Path) -> None:
+    asked: list[str] = []
+    moves = {
+        "/moved.jpg": "/b.jpg",
+        "/elsewhere.jpg": "http://clearinghouse:8081/v1/grants",
+        "/plain.jpg": "http://v3.fal.media/b.jpg",
+        "/port.jpg": "https://v3.fal.media:8443/b.jpg",
+        "/loop.jpg": "/loop.jpg",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        if (to := moves.get(request.url.path)) is not None:
+            return httpx.Response(302, headers={"location": to})
+        return httpx.Response(200, content=b"\xff\xd8\xff")
+
+    files = LocalImageFiles(tmp_path, transport=httpx.MockTransport(handler))
+    assert await files.fetch("https://v3.fal.media/moved.jpg") == b"\xff\xd8\xff"
+    for path in ("elsewhere", "plain", "port", "loop"):
+        with pytest.raises(ReplyFailed, match="redirect"):
+            await files.fetch(f"https://v3.fal.media/{path}.jpg")
+    assert all(url.startswith("https://v3.fal.media/") for url in asked)
+
+
+async def test_a_picture_that_cannot_be_reached_is_a_failed_reply(tmp_path: Path) -> None:
+    def down(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    files = LocalImageFiles(tmp_path, transport=httpx.MockTransport(down))
+    with pytest.raises(ReplyFailed, match="could not be fetched"):
+        await files.fetch("https://v3.fal.media/b.jpg")
+
+
+@pytest.mark.parametrize("claimed", ["text/html", "image/svg+xml", "application/octet-stream"])
+def test_only_an_image_type_is_taken_from_the_runner(claimed: str) -> None:
+    """The type is served back from ChatLPT's own origin: a page there would run as ChatLPT."""
+    answer = {"output": {"images": [{"url": "https://x.example/a", "content_type": claimed}]}}
+    with pytest.raises(ReplyFailed, match="not an image"):
+        picture_from(answer, uuid4(), None)
+    answer["output"]["images"][0]["content_type"] = "Image/JPEG; charset=binary"
+    assert picture_from(answer, uuid4(), None).content_type == "image/jpeg"
 
 
 def test_image_price_table_loads_and_missing_file_fails() -> None:

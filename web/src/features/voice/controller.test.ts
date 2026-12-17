@@ -194,6 +194,18 @@ describe("VoiceController", () => {
     expect(t.states.at(-1)).toEqual({ state: "ended", ending: "engine_stopped" });
   });
 
+  it("hanging up while the browser asks for the microphone releases it and starts nothing", async () => {
+    let allow: (mic: Mic) => void = () => {};
+    const t = setup({ openMic: vi.fn(() => new Promise<Mic>((resolve) => (allow = resolve))) });
+    const starting = t.controller.start("c");
+    t.controller.hangUp();
+    allow({ stop: t.micStop }); // the person allows it after hanging up
+    await starting;
+    expect(t.micStop).toHaveBeenCalledTimes(1);
+    expect(t.deps.start).not.toHaveBeenCalled();
+    expect(t.states.map((s) => [s.state, s.ending])).toEqual([["starting", undefined], ["ended", "hangup"]]);
+  });
+
   it("a refused microphone starts nothing", async () => {
     const t = setup({ openMic: vi.fn(async () => Promise.reject(new Error("denied"))) });
     await t.controller.start("c");

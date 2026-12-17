@@ -7,9 +7,9 @@ import pytest
 
 from chatlpt.config import Settings
 from chatlpt.contracts import ChatTurn, Message, ModelInfo, NewMessage, NewUser, ReplyChunk, TokenUsage
-from chatlpt.errors import InvalidRequest, NotFound
+from chatlpt.errors import ChatUnavailable, InvalidRequest, NotFound
 from chatlpt.runtime import Application
-from chatlpt.services.history import chain_text, turns_from
+from chatlpt.services.history import chain_of, turns_from
 from chatlpt.testing import (
     FixedClock,
     MemoryStore,
@@ -43,7 +43,9 @@ def test_turns_fold_continuation_segments_into_one_assistant_turn() -> None:
         ChatTurn(role="assistant", content="Part one part two"),
         ChatTurn(role="user", content="next"),
     ]
-    assert chain_text(history, first.id) == "Part one part two"
+    assert chain_of(history, second.id) == [first, second]
+    third = message("assistant", " part three", continues=second.id)  # as rows before December 2026 name it
+    assert chain_of([*history, third], third.id) == [first, second, third]
 
 
 async def test_params_follow_the_conversation_thinking_level(application: Application) -> None:
@@ -150,6 +152,63 @@ async def test_continue_sends_the_partial_answer_as_the_final_turn(
     with pytest.raises(InvalidRequest, match="not cut off"):
         async for _ in application.chat.continue_reply(user, conversation.id, first.id):
             pass
+
+
+def cut(text: str) -> list[ReplyChunk]:
+    return [ReplyChunk(kind="content", text=text), ReplyChunk(kind="done", finish_reason="length")]
+
+
+async def test_a_second_continuation_sends_the_chain_as_one_turn(
+    application: Application, backend: ScriptedBackend
+) -> None:
+    """D24: the model sees the reply and its continuations as one answer, from whichever segment it is asked."""
+    user = await application.auth.signup(NewUser(email="two@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    backend.scripts = [cut("One"), cut(" two"), cut(" three"), cut(" four")]
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="count")))
+    first = events[-1].message
+    assert first is not None
+    latest = first
+    for said in ("One", "One two", "One two three"):
+        application.clock.advance(seconds=5)  # type: ignore[attr-defined]
+        events = await collect(application.chat.start_continue(user, conversation.id, latest.id))
+        assert [(t.role, t.content) for t in backend.calls[-1][1][1:]] == [
+            ("user", "count"),
+            ("assistant", said),
+        ]
+        assert events[-1].message is not None
+        latest = events[-1].message
+        assert latest.continues_message_id == first.id
+
+
+async def test_a_continuation_that_failed_can_be_asked_for_again(
+    application: Application, store: MemoryStore, backend: ScriptedBackend
+) -> None:
+    user = await application.auth.signup(NewUser(email="again@example.com", password="correct horse"))
+    conversation = await application.conversations.create(user)
+    backend.scripts = [cut("The first half")]
+    events = await collect(application.chat.start_reply(user, conversation.id, NewMessage(content="go")))
+    first = events[-1].message
+    assert first is not None
+    clock = application.clock
+    clock.advance(seconds=5)  # type: ignore[attr-defined]
+    backend.fail_with = ChatUnavailable("no runner")
+    assert (await collect(application.chat.start_continue(user, conversation.id, first.id)))[
+        -1
+    ].type == "error"
+    failed = (await store.list_messages(conversation.id))[-1]
+    await store.update_message(failed.model_copy(update={"content": " and a piece"}))  # cut off mid-stream
+    clock.advance(seconds=5)  # type: ignore[attr-defined]
+    backend.fail_with = None
+    backend.script = [
+        ReplyChunk(kind="content", text=" and the rest."),
+        ReplyChunk(kind="done", finish_reason="stop"),
+    ]
+    events = await collect(application.chat.start_continue(user, conversation.id, first.id))
+    assert events[-1].type == "done"
+    assert backend.calls[-1][1][-1].content == "The first half"  # not the failed segment's piece
+    history = await store.list_messages(conversation.id)
+    assert turns_from(history)[-1].content == "The first half and the rest."
 
 
 async def test_continue_refuses_the_wrong_targets(application: Application, backend: ScriptedBackend) -> None:

@@ -8,7 +8,7 @@ streaming. The runtime picks the first when the engine offers ``jobs.streaming``
 
 import json
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -36,6 +36,7 @@ from chatlpt.adapters.engine_failures import failure_from
 from chatlpt.adapters.openai_wire import ToolCallAssembler, parse_tool_calls, wire_turn
 from chatlpt.adapters.sse import SseDecoder
 from chatlpt.contracts import (
+    UNKNOWN_MODEL,
     ChatParams,
     ChatTurn,
     ModelInfo,
@@ -90,7 +91,10 @@ class BufferedEngineChat:
         app: str,
         max_attempts: int = 3,
         idle_timeout_s: float | None = None,
+        refuses: Callable[[], str | None] = lambda: None,
     ) -> None:
+        """``refuses`` is asked before each reply: why none may be sold now, whatever the engine can run."""
+        self._refuses = refuses
         self._engine = engine
         self._actors = actors
         self._clock = clock
@@ -107,7 +111,8 @@ class BufferedEngineChat:
         candidates = self._engine.discovery.candidates(self.app)
         if not candidates:
             return False, f"no runner advertises {self.app} on the approved orchestrators"
-        return True, None
+        refusal = self._refuses()
+        return refusal is None, refusal
 
     def _request(
         self,
@@ -183,7 +188,7 @@ class BufferedEngineChat:
             raise ReplyFailed("the runner's model card has no max_model_len", payment_sent=True)
         return ModelInfo(
             app=self.app,
-            model_id=str(first.get("id") or "unknown"),
+            model_id=str(first.get("id") or UNKNOWN_MODEL),
             max_model_len=max_len,
             observed_at=self._clock.now(),
         )
@@ -313,9 +318,16 @@ class StreamingEngineChat(BufferedEngineChat):
         app: str,
         max_attempts: int = 3,
         idle_timeout_s: float | None = None,
+        refuses: Callable[[], str | None] = lambda: None,
     ) -> None:
         super().__init__(
-            engine, actors, clock, app=app, max_attempts=max_attempts, idle_timeout_s=idle_timeout_s
+            engine,
+            actors,
+            clock,
+            app=app,
+            max_attempts=max_attempts,
+            idle_timeout_s=idle_timeout_s,
+            refuses=refuses,
         )
         streaming = engine.jobs.streaming
         if streaming is None:

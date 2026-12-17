@@ -13,7 +13,7 @@ Key `CHATLPT_*` settings: `DATABASE_URL` (SQLite), `PUBLIC_BASE_URL`, `HTTP_HOST
 (3050), `SESSION_SECRET`, `SIGN_IN`, `ALLOW_SIGNUP`, `TRUST_FORWARDED_FOR`, `GOOGLE_CLIENT_ID/SECRET`,
 `GITHUB_CLIENT_ID/SECRET`, `ISSUER_CLIENT_ID/SECRET`,
 `SYSTEM_PROMPT`, `TEMPERATURE`, `MAX_OUTPUT_TOKENS`, `CONTEXT_WINDOW_OVERRIDE`, `PRICING_FILE`,
-`LOG_JSON`, `STATIC_DIR`.
+`LOG_JSON`, `STATIC_DIR`. `TRUSTED_PROXY_HOPS` is [below](#behind-a-proxy).
 
 ## Admins
 
@@ -35,7 +35,21 @@ docker compose -f deploy/compose.yaml exec chatlpt chatlpt make-admin 0b6c6b0e-5
 ```
 
 Signup is open by default (`CHATLPT_ALLOW_SIGNUP=true`). **Close it for a public deployment**, unless
-you want strangers spending the shared allocation.
+you want strangers spending ChatLPT's grant: each new account is allotted `CHATLPT_USER_ALLOTMENT_USD` from it (D31).
+
+## Behind a proxy
+
+Attempts to sign in are limited by client address as well as by email (D26). Behind a reverse proxy every request comes
+from the proxy, so set:
+
+| Setting | Value |
+| --- | --- |
+| `CHATLPT_TRUST_FORWARDED_FOR` | `true`: read the address from `X-Forwarded-For` |
+| `CHATLPT_TRUSTED_PROXY_HOPS` | how many proxies of yours a request passes, each adding the address it was called from on the right (1 to 10, default 1: one TLS proxy in front) |
+
+The address used is that many entries from the right. Entries further left came with the request and can be made up, so a
+count that is too high lets a client choose its address; one that is too low makes everybody share one of your proxies'. A
+request with fewer entries than the count is counted under the address it came from. Leave both alone with no proxy.
 
 ## Sign in with Google and GitHub
 
@@ -114,6 +128,9 @@ claude mcp login chatlpt
 ## Data
 
 Two SQLite files on the `/data` volume: `chatlpt.db` and `livepeer-builder.db`, both in WAL mode.
+Deleting a chat deletes its pictures' files from `/data/images` after its rows. A file that could not be deleted is logged
+(`images.delete_failed`) and stays: retention finds files by their rows. So do the files of chats deleted before 16 December
+2026, when only the rows went.
 The network book lives only in `livepeer-builder.db` (D29): back both up together, and keep the
 engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network cost. The exception is
 `LPB_RETENTION_RESULTS_DAYS` (default 7): how long the engine keeps a background picture's answer. ChatLPT
@@ -157,19 +174,23 @@ Log events: `background.asked`, `background.waiting` (the engine could not take 
 `background.asked_again`, `background.ended`, and `background.settle_failed` (ChatLPT's own failure, such as a full
 disk; tried again every 30 seconds until it works).
 
-A stop: compose gives ChatLPT 120 seconds (`stop_grace_period`), as the engine waits up to 60 for a picture being drawn
-(`LPB_ASYNC_DRAIN_TIMEOUT_S`; its default of 30 was half a second from too short on 16 December 2026), 30 for open replies
-and 10 for calls. Give any other host the same two settings. Work still running then is cut off, as above.
+A stop: compose gives ChatLPT 200 seconds (`stop_grace_period`). ChatLPT's own waits come first, 67 seconds at most: 5 for
+open connections, then 62 for replies and, beside them, 10 for voice calls. Whatever is left is ended `uncertain` with what is
+known of it, and not charged. The engine's follow: 30 for streams, 10 for sessions and 60 for a picture being drawn in the
+background (`LPB_ASYNC_DRAIN_TIMEOUT_S`; its default of 30 was half a second from too short on 16 December 2026). Give any
+other host that setting and more than the sum, 167. Work still running when that time is up is cut off, as above.
 
 ## Failure modes a user can see
 
 | What happened | What the UI says |
 | --- | --- |
 | No ready runner | "The model is not available right now." Retry later. |
-| Payment refused everywhere (allowance exhausted) | "The service's network allowance is exhausted." Admin funds the allocation. |
+| Payment refused everywhere (allowance exhausted) | "Your network allowance is used up. An admin needs to top it up." Fund the user's allocation (T10). |
 | Timeout after payment | The reply is marked uncertain and the user is not charged; what the network charged counts as failed network spend on the admin page. |
-| The engine's database was reset | Old replies show "network unknown", never $0 (D29). |
-| ChatLPT stops while a reply is being written, and cannot finish it | At the next start the reply is marked uncertain and is not charged (`chat.cut_off`). |
+| The engine's database was reset | Nothing: a user never sees the network's charges (D42). The admin page's network totals no longer hold the old jobs, and `billing.network_unknown` is logged for a reply of the last hour. |
+| The chat price file is for another model than the one discovery names (D41) | Known at the start: ChatLPT does not start, and says which settings to mend. Known later, as discovery was silent: "the chat model and its price do not match", chat is off, and `billing.price_model_mismatch` is logged. It comes back by itself when they match. A runner that names no model is not a mismatch. |
+| **Stop** is pressed, or the page is reloaded, while a reply is written | "This reply is still being written." The server finishes it, charges for it and the page shows it when it is done. |
+| ChatLPT stops while a reply is being written, and cannot finish it | The reply is marked uncertain with the text that had arrived, and is not charged: at the stop (`chat.stopped`), or after a crash at the next start (`chat.cut_off`). |
 | A background picture fails | Its page says what it was about, what that means and what to do, from the engine's `category` and `recovery`. It is not charged. |
 | The orchestrator would not be paid ("quote cannot be paid within ticket EV and funding limits") | "It could not be paid for", and to tell an admin. Nothing was paid or charged, and it is not asked again. Check the payer's deposit and reserve, and ask the orchestrator's operator about its ticket limits. |
 | A background picture's result is gone | "The result was lost." It is not charged; what the network charged counts as network spend on the admin page. |

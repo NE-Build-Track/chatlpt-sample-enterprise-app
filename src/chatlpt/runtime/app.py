@@ -21,7 +21,7 @@ from chatlpt.adapters.pricing import FilePriceSource
 from chatlpt.adapters.pricing_images import FileImagePriceSource
 from chatlpt.adapters.pricing_voice import FileVoicePriceSource
 from chatlpt.config import Settings
-from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, ModelInfo, PriceTable
+from chatlpt.contracts import AppHealth, ChatParams, Check, ImagePriceTable, PriceTable
 from chatlpt.protocols import (
     AppStore,
     ChatBackend,
@@ -42,6 +42,7 @@ from chatlpt.protocols import (
 from chatlpt.runtime.company import check_sign_in, issuer_client
 from chatlpt.runtime.engine import build_engine
 from chatlpt.runtime.mcp import McpHost, check_mcp
+from chatlpt.runtime.price_check import ChatPriceCheck
 from chatlpt.services.admin import AdminService
 from chatlpt.services.auth import AuthService
 from chatlpt.services.background import BackgroundPictures
@@ -107,20 +108,6 @@ def _check_picture_app(settings: Settings, priced: ImagePriceTable) -> None:
         )
 
 
-def _check_chat_model(settings: Settings, priced: PriceTable, discovered: ModelInfo | None) -> None:
-    """The chat price file prices one model; the chat app must be served by that model. A price file left
-    at the old default while CHATLPT_CHAT_APP names another model would charge one model's price for
-    another's replies. With no runner discovered yet (no engine, or discovery not answered) there is
-    nothing to compare, so only a mismatch with a discovered model is refused (D41)."""
-    if discovered is None or discovered.model_id.lower() == priced.model.lower():
-        return
-    raise ValueError(
-        f"the chat price file {settings.pricing_file} prices {priced.model}, but the chat app "
-        f"{settings.chat_app} is served by {discovered.model_id}: set CHATLPT_PRICING_FILE for the model "
-        "the runner advertises, or CHATLPT_CHAT_APP for the priced one"
-    )
-
-
 def _retail_per_request(settings: Settings, image_priced: ImagePriceTable) -> dict[str, Decimal]:
     """What one request of each app's work is sold for, for the apps discovery can judge (D41): a picture
     is one price whatever its size. Chat is sold per token, so its retail depends on the reply and is
@@ -128,6 +115,14 @@ def _retail_per_request(settings: Settings, image_priced: ImagePriceTable) -> di
     if not settings.tools_enabled:
         return {}
     return {settings.image_app: image_priced.price_per_unit}
+
+
+async def _stopped(name: str, step: Callable[[], Awaitable[None]]) -> None:
+    """One step of a stop. Every step runs: a stuck engine must not keep the database open."""
+    try:
+        await step()
+    except Exception:
+        _LOG.exception("shutdown step failed", extra={"event": "app.stop_failed", "step": name})
 
 
 class Application:
@@ -143,7 +138,7 @@ class Application:
         oauth: dict[str, OAuthProvider],
         engine: ActorApi | None = None,
         metadata: ModelMetadataSource | None = None,
-        chat_model_source: ModelMetadataSource | None = None,
+        price_check: ChatPriceCheck | None = None,
         image_backend: ImageBackend | None = None,
         image_files: ImageFiles | None = None,
         image_prices: ImagePriceSource | None = None,
@@ -167,8 +162,7 @@ class Application:
             else LinkService(store, issuer.issuer, only_way_in=not settings.local_sign_in)
         )
         self.company = CompanySignIn(store, clock) if settings.company_sign_in else None
-        # the chat price file is checked against it once discovery answers (D41)
-        self._chat_model_source = chat_model_source
+        self._price_check = price_check or ChatPriceCheck(settings, prices.table(), None)
         params = ChatParams(
             system_prompt=settings.system_prompt,
             temperature=settings.temperature,
@@ -186,7 +180,12 @@ class Application:
             company_only=not settings.local_sign_in,
         )
         self.attempts = AttemptLimiter(clock)
-        self.conversations = ConversationService(store, clock, default_thinking=settings.default_thinking)
+        # production passes both; tests may rely on the defaults (local images dir, committed price table)
+        image_files = image_files or LocalImageFiles(Path(settings.images_dir))
+        image_prices = image_prices or FileImagePriceSource(Path(settings.image_pricing_file))
+        self.conversations = ConversationService(
+            store, clock, image_files, default_thinking=settings.default_thinking
+        )
         self.context = ContextService(
             backend,
             store,
@@ -196,9 +195,6 @@ class Application:
             metadata=metadata,
         )
         self.billing = BillingService(prices)
-        # production passes both; tests may rely on the defaults (local images dir, committed price table)
-        image_files = image_files or LocalImageFiles(Path(settings.images_dir))
-        image_prices = image_prices or FileImagePriceSource(Path(settings.image_pricing_file))
         retention = timedelta(days=settings.image_retention_days)
         self.images = ImageService(
             image_backend, image_files, store, store, image_prices, clock, retention=retention
@@ -300,7 +296,7 @@ class Application:
         backend: ChatBackend | None = None
         engine: ActorApi | None = None
         metadata: ModelMetadataSource | None = None
-        chat_model_source: ModelMetadataSource | None = None
+        price_check: ChatPriceCheck | None = None
         image_backend: ImageBackend | None = None
         picture_jobs: PictureJobs | None = None
         voice_backend: VoiceBackend | None = None
@@ -313,8 +309,7 @@ class Application:
             from chatlpt.adapters.engine_voice import EngineVoice
 
             built_engine, metadata = built
-            # the chat price file is checked against it once discovery answers (D41)
-            chat_model_source = metadata
+            price_check = ChatPriceCheck(settings, prices.table(), metadata)
             engine = built_engine
             actors = EngineActors(
                 built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
@@ -329,7 +324,12 @@ class Application:
                 voice_backend = EngineVoice(engine, actors, app=settings.voice_app)
             adapter = StreamingEngineChat if engine.jobs.streaming is not None else BufferedEngineChat
             backend = adapter(
-                engine, actors, clock, app=settings.chat_app, idle_timeout_s=settings.reply_idle_timeout_s
+                engine,
+                actors,
+                clock,
+                app=settings.chat_app,
+                idle_timeout_s=settings.reply_idle_timeout_s,
+                refuses=price_check.refusal,
             )
             if settings.mcp_enabled and engine_settings is not None:
                 mcp = McpHost(built_engine, engine_settings)
@@ -352,7 +352,7 @@ class Application:
             oauth=oauth,
             engine=engine,
             metadata=metadata,
-            chat_model_source=chat_model_source,
+            price_check=price_check,
             image_backend=image_backend,
             image_files=LocalImageFiles(Path(settings.images_dir)),
             image_prices=image_prices,
@@ -365,15 +365,9 @@ class Application:
 
     async def start(self) -> None:
         if self._engine is not None:
-            # discovery's first answer is in, so the price file can be checked (D41)
-            await self._engine.start()
-        _check_chat_model(
-            self.settings,
-            self._prices.table(),
-            self._chat_model_source.model_from_discovery(self.settings.chat_app)
-            if self._chat_model_source is not None
-            else None,
-        )
+            await self._engine.start()  # asks discovery once; when it names no model yet, chat checks later
+        if (fault := self._price_check.fault()) is not None:
+            raise ValueError(fault)
         try:
             await self.voice.reconcile()  # calls a previous process left: closed and ended as abandoned
         except Exception:
@@ -400,18 +394,12 @@ class Application:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._tasks = []
-        steps: list[tuple[str, Callable[[], Awaitable[None]]]] = [
-            ("voice", self.voice.drain),  # before the engine: each call's session is closed, its row ended
-            ("chat", self.chat.drain),
-        ]
+        # Before the engine, each within a limit of its own: a call's session is closed and its row ended, a
+        # reply finishes or is ended. Side by side, as a container is killed when a stop takes too long.
+        await asyncio.gather(_stopped("voice", self.voice.drain), _stopped("chat", self.chat.drain))
         if self._engine is not None:
-            steps.append(("engine", self._engine.stop))
-        steps.append(("store", self.store.close))
-        for name, step in steps:  # every step runs: a stuck engine must not keep the database open
-            try:
-                await step()
-            except Exception:
-                _LOG.exception("shutdown step failed", extra={"event": "app.stop_failed", "step": name})
+            await _stopped("engine", self._engine.stop)
+        await _stopped("store", self.store.close)
         _LOG.info("application stopped", extra={"event": "app.stopped"})
 
     def billing_prices(self) -> PriceTable:

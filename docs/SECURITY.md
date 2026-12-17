@@ -38,7 +38,9 @@
   neither moved to another user nor swapped. Signing out ends ChatLPT's session, not the issuer's.
 - Attempt limits (D26): login, signup and the claim prompt allow 5 a minute per email and 20 per
   client address, in memory. Behind a reverse proxy set `CHATLPT_TRUST_FORWARDED_FOR=true`, or every
-  person shares the proxy's address.
+  person shares the proxy's address. The address is then the entry our own outermost proxy wrote to
+  `X-Forwarded-For`, counted from the right (`CHATLPT_TRUSTED_PROXY_HOPS`, default 1); what stands left of it
+  is the client's own claim and is not believed ([RELIABILITY](RELIABILITY.md#behind-a-proxy)).
 - Redirects after sign-in go only to paths on this site (`next` is checked server and client side).
 - Sessions: itsdangerous-signed cookie carrying the user id and an expiry; rotated on login.
 - CSRF: same-site cookie plus a custom header on state-changing JSON requests.
@@ -57,8 +59,12 @@
   can finish it. The newest proof wins and logs `auth.issuer_linked`. Disconnecting, or disabling the user,
   works at once on tokens already issued. Engine keys are not taken (`LPB_AUTH` must be `jwt` alone). With
   `LPB_JWT_TENANT_CLAIM`, a token of another tenant is refused (403) before any user is looked up.
-- Structured logs redact values of keys matching `token|secret|password|key`
-  (`tests/structure/test_logging.py`).
+- Structured logs redact the value of a field whose name contains `token`, `secret`, `password`, `api_key`,
+  `payment_key` or `authorization`, token counts aside (`runtime/logging.py`, `tests/unit/test_adapters_small.py`).
+  `tests/structure/test_taste.py` refuses such a field in the code.
+- Pictures: a runner's answer is kept only as JPEG, PNG or WebP and served with `nosniff`, so nothing a runner
+  sends runs as a page of ChatLPT's. One fetched by URL (the `fal` format) is read up to 25 MB, and a redirect
+  to another host is refused. The URL itself is the runner's choice: no setting lists the hosts it may name.
 - Secrets live in `deploy/secrets/` and `deploy/.env`, both git-ignored, mode 0600.
 - The app container runs as uid 10001 with a read-only root filesystem; `/data` is the only volume.
 
@@ -66,4 +72,5 @@
 
 Every chat reply spends from the user's own allocation, allotted from ChatLPT's grant before their first
 paid call (D31); the signer refuses a call past it. Admission is the engine's; the app adds no other
-quota in phase 1 (phase 2). Watch `GET /readyz` and the admin page's allowance.
+quota in phase 1 (phase 2). The admin page shows what each user has spent; what is left
+of the grant and of each allocation is in Batteries (`clearinghouse grant` and `allocation`, T10).

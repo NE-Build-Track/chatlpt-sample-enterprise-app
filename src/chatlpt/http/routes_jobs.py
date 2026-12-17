@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 
 from chatlpt.contracts import JobDetail, JobPage, NewPicture, PictureOffer, User
+from chatlpt.http.routes_chat import picture_file
 from chatlpt.http.sessions import csrf_guard
 from chatlpt.runtime import Application
 
@@ -48,8 +49,6 @@ def jobs_router(app: Application, current_user: Callable[[Request], Awaitable[Us
     @router.get("/{record_id}/picture", include_in_schema=False)
     async def picture(record_id: UUID, user: Current) -> FileResponse:
         found, path = await app.background.open(user, record_id)
-        return FileResponse(
-            path, media_type=found.content_type, headers={"Cache-Control": "private, max-age=86400"}
-        )
+        return picture_file(path, found.content_type)
 
     return router

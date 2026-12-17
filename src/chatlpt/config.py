@@ -37,6 +37,7 @@ class Settings(Contract):
     session_ttl_hours: int = Field(default=24 * 14, ge=1)
     secure_cookies: bool = False  # set true behind TLS
     trust_forwarded_for: bool = False  # behind a reverse proxy: rate-limit by X-Forwarded-For (D26)
+    trusted_proxy_hops: int = Field(default=1, ge=1, le=10)  # our own proxies, each adding one entry to it
 
     # identity. Who may sign in to the website (plan 13, D43): "local" is email and password, with Google and
     # GitHub when configured; "company" is accounts of the company's issuer and no others; "both" is both. The

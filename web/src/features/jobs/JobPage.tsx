@@ -44,7 +44,7 @@ function Details({ job }: { job: JobDetail }) {
     rows.push(["Tokens in / out", job.usage ? `${formatTokens(job.usage.prompt_tokens)} / ${formatTokens(job.usage.completion_tokens)}` : "No usage reported"]);
   }
   if (job.conversation_id) rows.push(["Chat", <Link key="chat" to={`/c/${job.conversation_id}`} className="underline">Open the chat</Link>]);
-  rows.push(["Reference", <code key="reference" className="break-all text-xs select-all">{job.job_id ?? "None: it never reached the engine"}</code>]);
+  rows.push(["Reference", <code key="reference" className="break-all text-xs select-all">{job.job_id ?? "None was recorded"}</code>]);
 
   return (
     <>

@@ -27,7 +27,7 @@ def turns_from(messages: Sequence[Message]) -> list[ChatTurn]:
     """History as the model should see it: continuation segments fold into the message they extend."""
     turns: list[ChatTurn] = []
     for message in messages:
-        if message.role in ("system", "tool"):
+        if message.role in ("system", "tool") or lost_segment(message):
             continue
         content = message.content
         if message.kind == "tool_call":
@@ -45,10 +45,18 @@ def turns_from(messages: Sequence[Message]) -> list[ChatTurn]:
     return turns
 
 
-def chain_text(messages: Sequence[Message], message_id: UUID) -> str:
-    """The text of an assistant message plus every continuation that already extends it."""
-    text = ""
+def lost_segment(message: Message) -> bool:
+    """A continuation that failed. The one asked for after it starts from the same place, so the model is not
+    shown its piece, and it does not end the chain."""
+    return message.continues_message_id is not None and message.state in ("failed", "uncertain")
+
+
+def chain_of(messages: Sequence[Message], message_id: UUID) -> list[Message]:
+    """The reply a segment belongs to and every continuation of it, in order. A continuation names the reply;
+    one kept before 16 December 2026 may name the segment before it."""
+    first: dict[UUID, UUID] = {}
     for message in messages:
-        if message.id == message_id or message.continues_message_id == message_id:
-            text += message.content
-    return text
+        parent = message.continues_message_id
+        first[message.id] = message.id if parent is None else first.get(parent, parent)
+    wanted = first.get(message_id)
+    return [m for m in messages if first[m.id] == wanted and not lost_segment(m)]

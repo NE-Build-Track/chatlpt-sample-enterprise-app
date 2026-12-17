@@ -22,7 +22,7 @@ from livepeer_builder import Runner
 from livepeer_builder.protocols import DiscoverySource
 
 from chatlpt.adapters.envelope import RunnerEnvelope, read_envelope
-from chatlpt.contracts import ModelInfo
+from chatlpt.contracts import UNKNOWN_MODEL, ModelInfo
 from chatlpt.protocols import Clock
 
 _LOG = logging.getLogger(__name__)
@@ -116,7 +116,7 @@ class FilteredDiscovery:
             return None
         return ModelInfo(
             app=app,
-            model_id=envelope.model_name or "unknown",
+            model_id=envelope.model_name or UNKNOWN_MODEL,
             max_model_len=envelope.context_tokens,
             observed_at=self._clock.now(),
         )

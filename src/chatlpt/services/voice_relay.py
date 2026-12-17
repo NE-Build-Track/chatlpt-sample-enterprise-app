@@ -45,6 +45,7 @@ TOOL_SETTLE_S = 90.0  # a picture being drawn when the call ends is finished and
 TRUNCATE_SETTLE_S = 3.0  # at hang-up, what was heard of a reply the browser cut is kept, within this
 HANGUP = "chatlpt.hangup"
 IMAGE_FAILED = "The picture could not be made."
+GIVEN_UP = "The call ended before the picture was made."
 _FORWARDED = ("input_audio_buffer.", "conversation.item.", "response.")
 _BARE = frozenset({"input_audio_buffer.commit", "input_audio_buffer.clear", "response.cancel"})
 
@@ -156,10 +157,13 @@ class VoiceRelay:
         """Let a picture being drawn finish and be kept; it was paid for. Then give up on the rest."""
         if not self._tools:
             return
-        _, pending = await asyncio.wait(self._tools, timeout=TOOL_SETTLE_S)
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*self._tools, return_exceptions=True)
+        tools = set(self._tools)
+        try:
+            await asyncio.wait(tools, timeout=TOOL_SETTLE_S)
+        finally:  # also when a shutdown gives up on this: each then says how its picture ended
+            for task in tools:
+                task.cancel()  # nothing to one that is done
+            await asyncio.gather(*tools, return_exceptions=True)
 
     async def _kept_what_was_heard(self) -> None:
         """Wait for the runner's answer to the browser's last cuts, so what was heard is kept; not long."""
@@ -356,11 +360,17 @@ class VoiceRelay:
         size = str(arguments.get("image_size") or "") or None
         try:
             image = await self._images.generate(self._user, self._conversation, message.id, prompt, size)
-        except AppError as error:
-            # the runner's own error text can name its address: it is logged, never spoken or shown
+        except asyncio.CancelledError:  # given up after the call: it may have been drawn, and is not charged
+            given_up = message.model_copy(update={"state": "uncertain", "error": GIVEN_UP})
+            await self._messages.update_message(given_up)
+            raise
+        except Exception as error:
+            # AppError or not (a full disk, a chat deleted meanwhile): the message ends and the model is told.
+            # The runner's own error text can name its address: it is logged, never spoken or shown
             _LOG.warning(
                 "voice picture failed",
                 extra={"event": "voice.image_failed", "call_id": str(self._call.id), "error": str(error)},
+                exc_info=None if isinstance(error, AppError) else error,
             )
             failed = message.model_copy(update={"state": "failed", "error": IMAGE_FAILED})
             await self._messages.update_message(failed)

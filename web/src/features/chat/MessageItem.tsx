@@ -54,6 +54,12 @@ export function MessageItem({
           <p className="text-muted-foreground">Thinking…</p>
         ) : null}
       </div>
+      {/* nobody here is reading its stream: it was stopped, or the page was opened again meanwhile */}
+      {message.state === "streaming" && !streaming && (
+        <p role="status" className="text-sm text-muted-foreground">
+          This reply is still being written. It will appear here when it is done.
+        </p>
+      )}
       {message.voice_call_id && (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           <Mic className="size-3" aria-hidden /> Spoken
@@ -92,7 +98,7 @@ function ImageBlock({ message, streaming }: { message: Message; streaming: boole
   return (
     <div className="space-y-2">
       {message.reasoning && <Thinking text={message.reasoning} streaming={streaming && message.images.length === 0} />}
-      {message.images.length === 0 && message.state !== "failed" && (
+      {message.images.length === 0 && (streaming || message.state === "streaming") && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="inline-block size-2 animate-pulse rounded-full bg-muted-foreground" />
           Generating image{prompts[0] ? `: ${prompts[0].slice(0, 80)}${prompts[0].length > 80 ? "…" : ""}` : "…"}

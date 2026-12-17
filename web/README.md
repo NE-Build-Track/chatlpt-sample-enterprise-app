@@ -1,32 +1,19 @@
-# React + TypeScript + Vite
+# ChatLPT's web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React, TypeScript, Vite and Tailwind, with shadcn/ui components. The stack, the conventions and how it talks to
+the backend are in [docs/FRONTEND.md](../docs/FRONTEND.md); the look in [docs/DESIGN.md](../docs/DESIGN.md).
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+corepack enable       # the pnpm that package.json names
+pnpm install
+pnpm dev              # http://localhost:5173; /api goes to http://localhost:3050, or CHATLPT_DEV_API
+pnpm lint && pnpm typecheck && pnpm test
+pnpm build            # web/dist, which `chatlpt serve` serves
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`pnpm e2e:draw` and `pnpm e2e:voice` drive a deployed app in a browser and **spend money**: see the head of each
+file in `e2e/`.
+
+`pnpm.overrides` in `package.json` holds three indirect dependencies at versions without a known advisory. Drop
+an entry once the package that asks for the old version (`shadcn`, `@tailwindcss/typography`) has moved;
+`pnpm audit --prod` says whether it may go.

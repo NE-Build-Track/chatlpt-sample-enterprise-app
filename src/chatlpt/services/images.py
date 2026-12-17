@@ -14,7 +14,7 @@ from chatlpt.contracts import (
 )
 from chatlpt.errors import AppError, ChatUnavailable
 from chatlpt.protocols import Clock, ImageBackend, ImageFiles, ImagePriceSource, ImageRepo, UsageLedger
-from chatlpt.utils import new_id
+from chatlpt.utils import new_id, to_the_end
 
 _LOG = logging.getLogger(__name__)
 SIZES = {"square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9"}
@@ -84,19 +84,7 @@ class ImageService:
             retail=retail,
             created_at=now,
         )
-        await self._images.add_image(image, relative)
-        await self._ledger.record(
-            UsageRecord(
-                message_id=image_id,
-                kind="image",
-                user_id=user.id,
-                conversation_id=conversation.id,
-                job_id=result.job_id,
-                usage=TokenUsage(prompt_tokens=0, completion_tokens=0),
-                retail=retail,
-                created_at=now,
-            )
-        )
+        await to_the_end(self._keep(user, image, relative, retail))
         _LOG.info(
             "image generated",
             extra={
@@ -108,6 +96,27 @@ class ImageService:
             },
         )
         return image
+
+    async def _keep(self, user: User, image: GeneratedImage, relative: str, retail: Money) -> None:
+        """The image row and its ledger row. Without the first, its chat was deleted meanwhile: the file has
+        no row that retention would find it by, so it goes now."""
+        try:
+            await self._images.add_image(image, relative)
+        except Exception:
+            self._files.delete(relative)
+            raise
+        await self._ledger.record(
+            UsageRecord(
+                message_id=image.id,
+                kind="image",
+                user_id=user.id,
+                conversation_id=image.conversation_id,
+                job_id=image.job_id,
+                usage=TokenUsage(prompt_tokens=0, completion_tokens=0),
+                retail=retail,
+                created_at=image.created_at,
+            )
+        )
 
     async def open(self, user: User, image_id: UUID) -> tuple[GeneratedImage, str]:
         """The image and its file path, for the owner only. Others get NotFound."""

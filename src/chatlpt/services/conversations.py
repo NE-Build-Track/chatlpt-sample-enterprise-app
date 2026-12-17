@@ -1,13 +1,15 @@
 """Conversation rules: ownership, titles, listing and deletion (docs/product-specs/chatlpt.md#chat)."""
 
+import logging
 from datetime import timedelta
 from uuid import UUID
 
 from chatlpt.contracts import Conversation, Message, ThinkingLevel, User
-from chatlpt.errors import NotFound
-from chatlpt.protocols import Clock, ConversationStore
+from chatlpt.errors import AppError, NotFound
+from chatlpt.protocols import Clock, ConversationStore, ImageFiles
 from chatlpt.utils import new_id
 
+_LOG = logging.getLogger(__name__)
 NEW_TITLE = "New chat"
 TITLE_MAX = 60
 
@@ -20,8 +22,14 @@ def title_from(text: str) -> str:
 
 class ConversationService:
     def __init__(
-        self, store: ConversationStore, clock: Clock, *, default_thinking: ThinkingLevel = "medium"
+        self,
+        store: ConversationStore,
+        clock: Clock,
+        files: ImageFiles,
+        *,
+        default_thinking: ThinkingLevel = "medium",
     ) -> None:
+        self._files = files  # the pictures drawn in a conversation go with it
         self._store = store
         self._clock = clock
         self._default_thinking = default_thinking
@@ -60,8 +68,19 @@ class ConversationService:
         return conversation.model_copy(update={"thinking": thinking})
 
     async def delete(self, user: User, conversation_id: UUID) -> None:
-        conversation = await self.get(user, conversation_id)
-        await self._store.delete_conversation(conversation.id)
+        await self._delete(await self.get(user, conversation_id))
+
+    async def _delete(self, conversation: Conversation) -> None:
+        """Its rows first, then its pictures' files: a stop in between leaves a file nobody can reach, where
+        the other order would leave a chat with broken pictures."""
+        for path in await self._store.delete_conversation(conversation.id):
+            try:
+                self._files.delete(path)
+            except (AppError, OSError) as error:
+                _LOG.warning(
+                    "image not deleted",
+                    extra={"event": "images.delete_failed", "path": path, "error": str(error)},
+                )
 
     async def delete_older(self, user: User, older_than: timedelta | None) -> int:
         """Delete this user's conversations last active before ``now - older_than`` (all when None).
@@ -75,7 +94,7 @@ class ConversationService:
             if cutoff is None or c.updated_at < cutoff
         ]
         for conversation in doomed:
-            await self._store.delete_conversation(conversation.id)
+            await self._delete(conversation)
         return len(doomed)
 
     async def messages(self, user: User, conversation_id: UUID) -> list[Message]:

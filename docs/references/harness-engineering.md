@@ -11,4 +11,4 @@ as already practiced in builder-core:
 - **Plans are artifacts** with progress and decision logs. Tech debt is tracked and paid continuously.
 - **Make the app legible to agents**: bootable per worktree, structured logs, health endpoints, drivable UI.
 
-Local adaptations: no CI yet (D13), no beads (D12), Python and React rather than the post's stack.
+Local adaptations: CI (D13), no beads (D12), Python and React rather than the post's stack.

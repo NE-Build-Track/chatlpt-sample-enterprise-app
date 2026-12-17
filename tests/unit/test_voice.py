@@ -59,7 +59,7 @@ def policy(**overrides: Any) -> VoicePolicy:
 async def make_env(store: MemoryStore | None = None, **overrides: Any) -> Env:
     store, clock = store or MemoryStore(), FixedClock()
     backend, images = FakeVoiceBackend(), ScriptedImageBackend()
-    conversations = ConversationService(store, clock)
+    conversations = ConversationService(store, clock, MemoryImageFiles())
     image_service = ImageService(
         images, MemoryImageFiles(), store, store, StaticImagePrices(), clock, retention=timedelta(days=30)
     )
@@ -143,7 +143,7 @@ async def test_start_keeps_the_call_before_answering_and_a_repeat_is_the_same_ca
     assert env.store.calls[first.call.id].state == "starting"
     again = await env.voice.start(env.user, env.conversation.id)
     assert again.call.id == first.call.id
-    other = await ConversationService(env.store, env.clock).create(env.user)
+    other = await ConversationService(env.store, env.clock, MemoryImageFiles()).create(env.user)
     with pytest.raises(Conflict):  # one active call per user
         await env.voice.start(env.user, other.id)
     assert env.backend.opened == []  # nothing is paid before the socket
@@ -390,6 +390,34 @@ async def test_a_failed_picture_tells_the_model_and_the_browser_without_the_runn
     [drawn] = voice_messages(env)
     assert drawn.state == "failed" and drawn.error == IMAGE_FAILED
     assert "10.0.0.9" not in json.dumps(client.sent, default=str)
+
+
+async def test_a_picture_that_breaks_unexpectedly_still_answers_the_model(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk is no AppError: the message must still end, and the model must still get its answer."""
+
+    async def full(*_: Any, **__: Any) -> Any:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(env.images, "generate", full)
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox"}),
+    }
+
+    async def script(link: FakeVoiceLink, client: FakeClientSocket) -> None:
+        link.emit({"type": "response.done", "response": {"output": [draw]}})
+        await until(lambda: "response.create" in link.sent_types())
+        client.say({"type": "chatlpt.hangup"})
+
+    _, link, _ = await run_call(env, script)
+    [answer] = [e for e in link.sent if e["type"] == "conversation.item.create"]
+    assert json.loads(answer["item"]["output"]) == {"error": IMAGE_FAILED}
+    [kept] = voice_messages(env)
+    assert (kept.state, kept.error) == ("failed", IMAGE_FAILED)
 
 
 async def test_the_voice_setup_carries_the_tool_the_voice_and_the_conversation_so_far(env: Env) -> None:
@@ -883,6 +911,70 @@ async def test_shutdown_drains_a_live_call_with_the_engines_reason(env: Env) -> 
     assert env.backend.links[0].closes >= 1
 
 
+async def test_shutdown_is_bounded_when_a_session_does_not_close(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voice_service, "DRAIN_S", 0.05)
+    monkeypatch.setattr(voice_service, "GIVE_UP_S", 0.05)
+
+    async def hangs(*_: Any) -> None:
+        await asyncio.Event().wait()
+
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(lambda: client.of_type("chatlpt.live"))
+    monkeypatch.setattr(env.backend.links[0], "close", hangs)
+    await asyncio.wait_for(env.voice.drain(), 1)  # the next start ends the row: ``abandoned``, not charged
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("cut", ["while the session closes", "once the call has ended"])
+async def test_a_picture_still_drawn_at_shutdown_is_waited_for_then_ended(
+    env: Env, monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    """The server cancels the socket's handler before the app stops, so the drain waits for the picture."""
+    monkeypatch.setattr(voice_service, "DRAIN_S", 0.1)
+
+    async def never(*_: Any, **__: Any) -> Any:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(env.images, "generate", never)
+    draw = {
+        "type": "function_call",
+        "call_id": "fc_1",
+        "name": "generate_image",
+        "arguments": json.dumps({"prompt": "a red fox"}),
+    }
+    started = await env.voice.start(env.user, env.conversation.id)
+    client = FakeClientSocket()
+    task = asyncio.create_task(env.voice.connect(env.user, started.call.id, client))
+    await until(lambda: client.of_type("chatlpt.live"))
+    env.backend.links[0].emit({"type": "response.done", "response": {"output": [draw]}})
+    await until(lambda: client.of_type("chatlpt.message"))
+    closing, link = asyncio.Event(), env.backend.links[0]
+    close = link.close
+
+    async def slow_close() -> None:
+        closing.set()
+        await asyncio.sleep(0.02)
+        await close()
+
+    monkeypatch.setattr(link, "close", slow_close)
+    client.leave(restarting=True)
+    if cut == "while the session closes":
+        await asyncio.wait_for(closing.wait(), 1)
+    else:
+        await until(lambda: env.store.calls[started.call.id].state == "ended")
+    task.cancel()  # uvicorn's own limit has passed
+    await asyncio.wait_for(env.voice.drain(), 1)
+    await asyncio.gather(task, return_exceptions=True)
+    assert env.store.calls[started.call.id].ending == "engine_stopped"
+    [kept] = voice_messages(env)
+    assert kept.state == "uncertain"
+
+
 async def test_todays_voice_time_bounds_the_next_call() -> None:
     env = await make_env(daily_seconds=60, max_call_s=120)
 
@@ -972,7 +1064,7 @@ async def test_a_call_whose_conversation_went_away_ends_and_frees_the_user(env: 
     await env.voice.connect(env.user, started.call.id, client)
     assert env.store.calls[started.call.id].ending == "setup_failed"
     assert env.backend.opened == [] and client.closed is not None
-    fresh = await ConversationService(env.store, env.clock).create(env.user)
+    fresh = await ConversationService(env.store, env.clock, MemoryImageFiles()).create(env.user)
     assert (await env.voice.start(env.user, fresh.id)).call.state == "starting"
 
 
