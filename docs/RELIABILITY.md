@@ -186,6 +186,7 @@ other host that setting and more than the sum, 167. Work still running when that
 | --- | --- |
 | No ready runner | "The model is not available right now." Retry later. |
 | Payment refused everywhere (allowance exhausted) | "Your network allowance is used up. An admin needs to top it up." Fund the user's allocation (T10). |
+| A user's allocation could not be made before their first paid call (D31) | "Your network allowance could not be set up": "try again in a few minutes" when the clearinghouse did not answer, "contact an admin" when it refused. The log (`engine.allot_failed`) has its reason, and for a 409 what to do (`mend`). After `CHATLPT_USER_ALLOTMENT_USD` is changed, a user whose first allotment was made but never confirmed needs the old amount once more. |
 | Timeout after payment | The reply is marked uncertain and the user is not charged; what the network charged counts as failed network spend on the admin page. |
 | The engine's database was reset | Nothing: a user never sees the network's charges (D42). The admin page's network totals no longer hold the old jobs, and `billing.network_unknown` is logged for a reply of the last hour. |
 | The chat price file is for another model than the one discovery names (D41) | Known at the start: ChatLPT does not start, and says which settings to mend. Known later, as discovery was silent: "the chat model and its price do not match", chat is off, and `billing.price_model_mismatch` is logged. It comes back by itself when they match. A runner that names no model is not a mismatch. |
