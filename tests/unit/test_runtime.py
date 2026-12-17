@@ -429,7 +429,7 @@ async def test_background_pictures_are_collected_even_with_the_picture_tool_turn
     try:
         offer = app.background.offer()
         assert not offer.available and "no runner advertises text-to-image" in (offer.reason or "")
-        assert offer.price.amount == Decimal("0.005")  # the configured picture app's (D41)
+        assert offer.price.amount == Decimal("0.04")  # the configured picture app's (D41)
     finally:
         await app.stop()
 

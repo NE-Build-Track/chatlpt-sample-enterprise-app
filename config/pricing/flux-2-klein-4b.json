@@ -2,11 +2,11 @@
   "app": "text-to-image",
   "api": "openai",
   "model": "fal-ai/flux-2/klein/4b",
-  "vendor": "fal.ai",
+  "vendor": "ChatLPT",
   "region": "global",
   "currency": "USD",
   "unit": "picture",
-  "price_per_unit": "0.005",
-  "source_url": "https://fal.ai/models/fal-ai/flux-2/klein/4b",
-  "observed_at": "2026-11-18T00:00:00Z"
+  "price_per_unit": "0.04",
+  "source_url": "docs/references/fal-pricing.md",
+  "observed_at": "2026-12-17T00:00:00Z"
 }
