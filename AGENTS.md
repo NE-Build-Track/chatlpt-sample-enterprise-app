@@ -46,13 +46,14 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy                               # strict
 uv run python scripts/check_docs.py       # links, anchors, indexes, exec-plan shape
 uv run chatlpt gen-docs                   # regenerate docs/generated after schema/API changes
-(cd web && pnpm install && pnpm typecheck && pnpm test && pnpm build)
+(cd web && pnpm install && pnpm lint && pnpm typecheck && pnpm test && pnpm build)
 uv run chatlpt serve                      # http://localhost:3050 (serves web/dist when built)
 scripts/build-images.sh                   # clearinghouse, node signer, chatlpt images
 docker compose -f deploy/compose.yaml up -d
 ```
 
-There is no CI yet (v2). Run the checks that exist for what you changed, and say which ones you ran.
+Run the checks that exist for what you changed, and say which ones you ran. `.github/workflows/ci.yml` runs them
+all on a pull request, with the web lint, an audit of the web dependencies and an image build (D13).
 
 ## Source map
 

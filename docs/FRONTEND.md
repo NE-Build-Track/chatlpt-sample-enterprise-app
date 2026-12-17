@@ -10,7 +10,7 @@ FastAPI as static files with SPA fallback.
 - `web/src/api/`: one module per backend resource; every response parsed with a zod schema that
   mirrors the pydantic contract. No `any`.
 - `web/src/components/ui/`: shadcn components as generated; do not hand-edit beyond theming.
-- `web/src/features/<domain>/`: chat, conversations, auth, usage, admin. A feature owns its hooks,
+- `web/src/features/<domain>/`: chat, voice, jobs, connect, auth, usage, admin. A feature owns its hooks,
   components and routes.
 - Streaming: `EventSource`-style consumption through `fetch` + `ReadableStream`, so the request can
   carry the CSRF header and be aborted by the stop button.
@@ -21,5 +21,5 @@ FastAPI as static files with SPA fallback.
 
 ## Look and feel
 
-See [DESIGN.md](DESIGN.md). In one sentence: it should feel like ChatGPT, with the two cost numbers
-under each reply as the only unfamiliar thing.
+See [DESIGN.md](DESIGN.md). In one sentence: it should feel like ChatGPT, with what each reply
+costs you under it as the only unfamiliar thing.

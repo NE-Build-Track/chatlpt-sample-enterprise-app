@@ -70,7 +70,6 @@ services:
       CHATLPT_DATABASE_URL: sqlite+aiosqlite:////data/chatlpt.db
       CHATLPT_STATIC_DIR: /app/web/dist
       CHATLPT_IMAGES_DIR: /data/images
-      CHATLPT_VOICE_PRICING_FILE: /app/config/pricing/voice-agent.json
       LPB_DATABASE_URL: sqlite+aiosqlite:////data/livepeer-builder.db
       LPB_HTTP_HOST: 127.0.0.1
       LPB_DISCOVERY_URL: http://discovery:8939/discovery  # required (builder-core D63); the signer only signs
@@ -79,9 +78,11 @@ services:
     ports: ["127.0.0.1:${CHATLPT_PORT:-3050}:3050"]
     volumes: [chatlpt-data:/data]
     depends_on: [signer, discovery]
-    # Docker's 10 s would kill a picture or a reply that is already paid for. The engine's own stop takes up to
-    # 100 s: 30 for open streams, 10 for voice sessions, 60 for background pictures (below).
-    stop_grace_period: 120s
+    # Docker's 10 s would kill a picture or a reply that is already paid for. What a stop can take:
+    #   67 s in ChatLPT: 5 for open connections, then 62 for replies, with voice calls beside them (10);
+    #   100 s in the engine: 30 for streams, 10 for sessions, 60 for background pictures (LPB_ASYNC_DRAIN_TIMEOUT_S).
+    # That is 167 s, and the rest is room for both to finish writing.
+    stop_grace_period: 200s
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3050/healthz')"]
       interval: 30s

@@ -367,10 +367,14 @@ class MemoryStore(MemoryJobs, MemoryIssuerLinks):
         c = self.conversations[conversation_id]
         self.conversations[conversation_id] = c.model_copy(update={"thinking": thinking})
 
-    async def delete_conversation(self, conversation_id: UUID) -> None:
+    async def delete_conversation(self, conversation_id: UUID) -> list[str]:
+        gone = [(i.id, p, i.expired) for i, p in self.images.values() if i.conversation_id == conversation_id]
+        for image_id, _, _ in gone:
+            del self.images[image_id]
         self.conversations.pop(conversation_id, None)
         for message_id in [m.id for m in self.messages.values() if m.conversation_id == conversation_id]:
             del self.messages[message_id]
+        return [path for _, path, expired in gone if not expired]
 
     async def add_message(self, message: Message) -> None:
         self.messages[message.id] = message

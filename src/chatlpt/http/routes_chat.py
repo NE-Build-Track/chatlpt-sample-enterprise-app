@@ -156,9 +156,7 @@ def chat_router(app: Application, current_user: Callable[[Request], Awaitable[Us
     async def image(image_id: UUID, user: Current) -> FileResponse:
         found, path = await app.images.open(user, image_id)
         await app.conversations.get(user, found.conversation_id)  # the owner only; others get 404
-        return FileResponse(
-            path, media_type=found.content_type, headers={"Cache-Control": "private, max-age=86400"}
-        )
+        return picture_file(path, found.content_type)
 
     @router.get("/usage/me", response_model=UsageTotals)
     async def my_usage(user: Current) -> UsageTotals:
@@ -167,6 +165,16 @@ def chat_router(app: Application, current_user: Callable[[Request], Awaitable[Us
         return await app.network.retail_totals(user.id, start, end)
 
     return router
+
+
+def picture_file(path: str, content_type: str | None) -> FileResponse:
+    """A stored picture. The type came from a runner once: anything but an image is sent as plain bytes, and
+    the browser is told not to guess, so no answer of a runner's runs as a page of ChatLPT's."""
+    image = content_type is not None and content_type in ("image/jpeg", "image/png", "image/webp")
+    headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    return FileResponse(
+        path, media_type=content_type if image else "application/octet-stream", headers=headers
+    )
 
 
 def sse(event: ReplyEvent) -> bytes:

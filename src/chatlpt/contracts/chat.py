@@ -114,6 +114,9 @@ class ChatParams(Contract):
     timeout_s: float = Field(default=300.0, gt=0, le=3600)
 
 
+UNKNOWN_MODEL = "unknown"  # the ``model_id`` of a runner that does not name its model
+
+
 class ModelInfo(Contract):
     """What the runner says about itself (``GET /v1/models``)."""
 

@@ -105,7 +105,7 @@ describe("a job's own page", () => {
     open("/jobs/j1", () => Response.json(job({ state: "failed", retail: null, job_id: null, problem })));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was free to run itNothing ran.Ask again in a few minutes.");
     expect(screen.getByText("Not charged")).toBeInTheDocument();
-    expect(screen.getByText(/never reached the engine/)).toBeInTheDocument();
+    expect(screen.getByText(/None was recorded/)).toBeInTheDocument();
   });
 
   it("says why there is nothing to show", async () => {

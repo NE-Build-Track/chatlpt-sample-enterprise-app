@@ -91,10 +91,3 @@ class ClaimNeeded(Contract):
 
     identity: OAuthIdentity
     account_id: UUID
-
-
-class SessionClaims(Contract):
-    """What a session cookie carries. Signed by the HTTP layer; never a secret."""
-
-    user_id: UUID
-    issued_at: datetime

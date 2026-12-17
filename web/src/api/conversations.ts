@@ -3,6 +3,8 @@ import { z } from "zod";
 import { request } from "./client";
 import { Conversation, ConversationOut, ModelOut, type ThinkingLevel, UsageTotals } from "./schemas";
 
+const STREAMING_POLL_MS = 2000;
+
 export const conversationKeys = {
   all: ["conversations"] as const,
   one: (id: string) => ["conversations", id] as const,
@@ -17,6 +19,8 @@ export function useConversation(id: string | undefined) {
     queryKey: conversationKeys.one(id ?? ""),
     queryFn: () => request(ConversationOut, `/api/conversations/${id}`),
     enabled: Boolean(id),
+    // a reply goes on when nobody reads its stream (Stop, a reload): read the chat again until it has ended
+    refetchInterval: (query) => (query.state.data?.messages.some((m) => m.state === "streaming") ? STREAMING_POLL_MS : false),
   });
 }
 

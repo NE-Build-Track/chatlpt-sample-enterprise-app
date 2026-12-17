@@ -149,7 +149,10 @@ class ConversationStore(Protocol):
 
     async def set_thinking(self, conversation_id: UUID, thinking: ThinkingLevel) -> None: ...
 
-    async def delete_conversation(self, conversation_id: UUID) -> None: ...  # messages go; usage stays
+    async def delete_conversation(self, conversation_id: UUID) -> list[str]:
+        """Its messages and images go and the usage stays. Returns the paths of the images' files, which
+        nothing names any more: the caller deletes them."""
+        ...
 
     async def add_message(self, message: Message) -> None: ...
 

@@ -16,7 +16,7 @@ steer, agents execute, and the repository is the only context an agent has.
 3. **The browser holds a session, nothing else.** No engine key, payment key or admin key reaches a
    client bundle, template, response or log.
 4. **It should feel like ChatGPT.** Familiar layout and behavior lower the bar for users; the
-   differences are the two cost numbers and the Livepeer attribution.
+   differences are the price under each reply and the Livepeer attribution.
 5. **One model, derived limits.** What the model can do (context window) is read from the runner,
    not hard-coded.
 

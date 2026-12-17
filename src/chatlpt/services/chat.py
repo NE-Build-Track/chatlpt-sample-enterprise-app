@@ -14,7 +14,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from chatlpt.contracts import (
@@ -33,16 +33,16 @@ from chatlpt.contracts import (
     User,
 )
 from chatlpt.errors import AppError, ChatUnavailable, InvalidRequest, NotFound, ReplyFailed
-from chatlpt.protocols import ChatBackend, Clock, ConversationStore, UsageLedger
+from chatlpt.protocols import ChatBackend, Clock, ConversationStore, ReplyStream, UsageLedger
 from chatlpt.services.billing import BillingService
 from chatlpt.services.context import TURN_OVERHEAD_TOKENS, ContextService
 from chatlpt.services.conversations import NEW_TITLE, ConversationService, title_from
-from chatlpt.services.history import GENERATE_IMAGE, chain_text, turns_from
+from chatlpt.services.history import GENERATE_IMAGE, chain_of, lost_segment, turns_from
 from chatlpt.services.images import ImageService
-from chatlpt.utils import estimate_tokens, new_id
+from chatlpt.services.reply_tasks import STOPPED, ReplyQueue, ReplyTasks
+from chatlpt.utils import estimate_tokens, new_id, to_the_end
 
 _LOG = logging.getLogger(__name__)
-ReplyQueue = asyncio.Queue[ReplyEvent | None]
 MIN_OUTPUT_TOKENS = 256
 # reasoning_effort on the wire, probed on all three Qwen hosts on 2026-10-19: "low" and "medium" work
 # everywhere, "high" is rejected everywhere, "xhigh" (the parser's default) works on one host only. High
@@ -84,17 +84,17 @@ class ChatService:
         self._params = params
         self._budgets = thinking_budgets
         self._history_limit = history_turn_limit
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._replies = ReplyTasks(store)
 
     # -- entry points -------------------------------------------------------------------------------
 
     def start_reply(self, user: User, conversation_id: UUID, request: NewMessage) -> ReplyQueue:
         """Start producing a reply; events arrive on the queue, ``None`` last. Work outlives the reader."""
-        return self._detach(self.reply(user, conversation_id, request))
+        return self._replies.detach(self.reply(user, conversation_id, request))
 
     def start_continue(self, user: User, conversation_id: UUID, message_id: UUID) -> ReplyQueue:
         """Continue a reply the runner cut off; same event stream, a new assistant segment."""
-        return self._detach(self.continue_reply(user, conversation_id, message_id))
+        return self._replies.detach(self.continue_reply(user, conversation_id, message_id))
 
     def params_for(self, thinking: ThinkingLevel) -> ChatParams:
         """The conversation's thinking level applied to the configured defaults (D24)."""
@@ -138,17 +138,18 @@ class ChatService:
         target = next((m for m in history if m.id == message_id), None)
         if target is None or target.role != "assistant":
             raise NotFound("message not found")
-        last = next((m for m in reversed(history) if m.role == "assistant"), None)
-        if last is None or (last.id != target.id and last.continues_message_id != target.id):
+        last = next((m for m in reversed(history) if m.role == "assistant" and not lost_segment(m)), None)
+        chain = chain_of(history, target.id)
+        if last is None or last not in chain:
             raise InvalidRequest("only the latest reply can be continued")
         if last.finish_reason != "length" or last.state != "complete":
             raise InvalidRequest("this reply was not cut off at the output limit")
-        partial = chain_text(history, target.id)
+        partial = "".join(m.content for m in chain)
         if not partial.strip():
             raise InvalidRequest("there is no answer text to continue; ask again instead")
-        placeholder = self._placeholder(conversation, after=self._clock.now(), continues=target.id)
+        placeholder = self._placeholder(conversation, after=self._clock.now(), continues=chain[0].id)
         # history up to the question, then the partial answer as the final turn the model continues
-        before = history[: history.index(target)]
+        before = history[: history.index(chain[0])]
         turns = [*turns_from(before), ChatTurn(role="assistant", content=partial)]
         params = self.params_for(conversation.thinking).model_copy(
             update={"continue_final_message": True, "include_reasoning": False, "reasoning_effort": None}
@@ -228,6 +229,19 @@ class ChatService:
         calls: list[ToolCall] = []
         usage: TokenUsage | None = None
         finish_reason: str | None = None
+        stream: ReplyStream | None = None
+
+        def so_far() -> dict[str, Any]:
+            """What is known of a reply that did not end well: it stays visible, and its job's network cost is
+            read from the engine like any other (D29)."""
+            return {
+                "content": "".join(content),
+                "reasoning": "".join(reasoning) or None,
+                "job_id": None if stream is None else stream.job_id,
+                "orchestrator_url": None if stream is None else stream.orchestrator_url,
+                "usage": usage,
+            }
+
         try:
             stream = await backend.open_reply(
                 user.id, fitted, params, operation_ref=str(placeholder.id), tools=tools
@@ -248,11 +262,10 @@ class ChatService:
         except ReplyFailed as error:
             failed = placeholder.model_copy(
                 update={
-                    "content": "".join(content),  # whatever arrived before the failure stays visible
-                    "reasoning": "".join(reasoning) or None,
+                    **so_far(),
                     "state": "uncertain" if error.uncertain else "failed",
                     "error": str(error),
-                    "job_id": error.job_id,  # its network cost is read from the engine like any other (D29)
+                    **({} if error.job_id is None else {"job_id": error.job_id}),
                     **_said(error),
                 }
             )
@@ -270,6 +283,10 @@ class ChatService:
             await self._store.update_message(
                 placeholder.model_copy(update={"state": "failed", "error": "unavailable", **_said(error)})
             )
+            raise
+        except asyncio.CancelledError:  # ChatLPT is stopping and the reply outlasted its time
+            stopped = {**so_far(), "state": "uncertain", "error": STOPPED}
+            await self._store.update_message(placeholder.model_copy(update=stopped))
             raise
 
         image_calls = [c for c in calls if c.name == GENERATE_IMAGE.name and c.arguments.get("prompt")]
@@ -292,22 +309,16 @@ class ChatService:
                     images.append(image)
                     yield ReplyEvent(type="image", image=image)
             except AppError as error:
-                failed = placeholder.model_copy(
-                    update={"state": "failed", "error": str(error), "images": tuple(images), **_said(error)}
-                )
-                await self._store.update_message(failed)
+                refused = {**so_far(), "state": "failed", "error": str(error), **_said(error)}
+                await self._store.update_message(placeholder.model_copy(update=refused))
+                raise
+            except asyncio.CancelledError:
+                stopped = {**so_far(), "state": "uncertain", "error": STOPPED}
+                await self._store.update_message(placeholder.model_copy(update=stopped))
                 raise
             placeholder = placeholder.model_copy(update={"images": tuple(images)})
-        final = await self._finish(
-            user,
-            backend,
-            placeholder,
-            "".join(content),
-            "".join(reasoning),
-            usage,
-            stream.job_id,
-            stream.orchestrator_url,
-            finish_reason,
+        final = await to_the_end(
+            self._finish(user, backend, placeholder.model_copy(update=so_far()), finish_reason)
         )
         yield ReplyEvent(type="done", message=final)
         if image_calls and conversation is not None:
@@ -347,44 +358,6 @@ class ChatService:
             ):
                 yield event
 
-    def _detach(self, events: AsyncIterator[ReplyEvent]) -> ReplyQueue:
-        queue: ReplyQueue = asyncio.Queue()
-        task = asyncio.create_task(self._drive(events, queue))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return queue
-
-    async def _drive(self, events: AsyncIterator[ReplyEvent], queue: ReplyQueue) -> None:
-        writing: UUID | None = None  # the reply being written: its row says "streaming" until it ends
-        try:
-            async for event in events:
-                if event.type in ("start", "done"):
-                    writing = event.message.id if event.type == "start" and event.message else None
-                queue.put_nowait(event)
-        except AppError as error:
-            retry = getattr(error, "retry_after_s", None)
-            await self._cut_off(writing)
-            queue.put_nowait(ReplyEvent(type="error", error=str(error), retry_after_s=retry))
-        except Exception:
-            _LOG.exception("reply crashed", extra={"event": "chat.reply_crashed"})
-            await self._cut_off(writing)
-            queue.put_nowait(ReplyEvent(type="error", error="the reply failed unexpectedly"))
-        finally:
-            queue.put_nowait(None)
-
-    async def _cut_off(self, message_id: UUID | None) -> None:
-        """End a reply whose failure the pipeline did not record: nobody will write it any more."""
-        try:
-            message = None if message_id is None else await self._store.get_message(message_id)
-            if message is not None and message.state == "streaming":
-                await self._store.update_message(
-                    message.model_copy(
-                        update={"state": "uncertain", "error": "the reply failed unexpectedly"}
-                    )
-                )
-        except Exception:  # the person is still told; the next start ends the row (``reconcile``)
-            _LOG.exception("cut-off reply not recorded", extra={"event": "chat.cut_off_failed"})
-
     async def reconcile(self) -> int:
         """At startup: a reply a previous process was writing when it stopped has no writer. What it cost the
         network is in the engine; the user is not charged."""
@@ -397,28 +370,16 @@ class ChatService:
         self,
         user: User,
         backend: ChatBackend,
-        placeholder: Message,
-        content: str,
-        reasoning: str,
-        usage: TokenUsage | None,
-        job_id: UUID | None,
-        orchestrator_url: str | None,
-        finish_reason: str | None = None,
+        written: Message,
+        finish_reason: str | None,
     ) -> Message:
+        """Keep the reply and charge for it. Run whole: a stop between the two would keep only the first."""
         now = self._clock.now()
-        thinking = bool(reasoning) or (usage is not None and usage.reasoning_tokens > 0)
+        usage, job_id = written.usage, written.job_id
+        thinking = bool(written.reasoning) or (usage is not None and usage.reasoning_tokens > 0)
         retail = None if usage is None else self._billing.retail(usage, thinking=thinking)
-        final = placeholder.model_copy(
-            update={
-                "content": content,
-                "reasoning": reasoning or None,
-                "state": "complete",
-                "job_id": job_id,
-                "orchestrator_url": orchestrator_url,
-                "usage": usage,
-                "retail": retail,
-                "finish_reason": finish_reason,
-            }
+        final = written.model_copy(
+            update={"state": "complete", "retail": retail, "finish_reason": finish_reason}
         )
         await self._store.update_message(final)
         await self._store.touch_conversation(final.conversation_id, now)
@@ -456,9 +417,8 @@ class ChatService:
         return final
 
     async def drain(self) -> None:
-        """Wait for in-flight replies (shutdown)."""
-        if self._tasks:
-            await asyncio.gather(*self._tasks, return_exceptions=True)
+        """At shutdown: in-flight replies finish within a limit, or are ended with what is known of them."""
+        await self._replies.drain()
 
 
 def _said(error: AppError) -> dict[str, str | None]:

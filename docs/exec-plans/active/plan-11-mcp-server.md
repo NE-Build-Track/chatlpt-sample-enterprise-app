@@ -51,7 +51,7 @@ the Connect page's address; after it, `whoami` gave the website user's id and `r
 `httpx2` (their tests pass).
 
 2026-12-15 — **Step 6 done: one paid question from Claude Code.** At 15:35 UTC, from ChatLPT at `85c8588`, running
-locally as test tenant A's worker on the upgraded preview clearinghouse ([plan 10](plan-10-enterprise-worker.md)).
+locally as test tenant A's worker on the upgraded preview clearinghouse ([plan 10](../completed/plan-10-enterprise-worker.md)).
 The tenant's existing user connected the Keycloak test account, so nothing new was allotted.
 
 | | |

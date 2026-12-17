@@ -1,0 +1,91 @@
+# The checks of AGENTS.md, on every pull request and on main (D13). It reads the repository and nothing else: no
+# secret is used, no image is pushed, and no engine job runs, so nothing is paid.
+# Actions are pinned to a commit. To move one: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: lint, types, docs, tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.12" # as deploy/Dockerfile
+      - run: uv sync --all-extras --frozen
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ruff format --check .
+      - run: uv run --frozen mypy
+      - run: uv run --frozen python scripts/check_docs.py
+      - run: uv run --frozen chatlpt gen-docs --check
+      - run: uv run --frozen pytest --cov --cov-report=json
+      - run: uv run --frozen python scripts/check_coverage.py
+
+  web:
+    name: web lint, types, tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24" # as deploy/Dockerfile
+          package-manager-cache: false # pnpm comes from corepack, after this step
+      - run: corepack enable # the pnpm that package.json names
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  audit:
+    name: web dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm audit --prod
+
+  image:
+    name: app image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runners' shared Docker Hub credential can be rejected, which fails even public pulls; without it they work
+      - run: docker logout docker.io && rm -f ~/.docker/config.json
+      - run: docker build -f deploy/Dockerfile -t chatlpt:ci .
+      - name: It starts, migrates and stops, with no engine
+        run: docker run --rm --read-only --tmpfs /tmp --cap-drop ALL chatlpt:ci chatlpt smoke

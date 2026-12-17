@@ -8,6 +8,7 @@ import { HttpError } from "@/api/client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Composer } from "./Composer";
 import { MessageItem } from "./MessageItem";
+import { continuable } from "./continuable";
 import { formatMoney } from "@/features/usage/format";
 import { ThinkingSelect } from "./ThinkingSelect";
 import { Welcome } from "./Welcome";
@@ -16,8 +17,14 @@ import { useVoiceCall } from "@/features/voice/useVoiceCall";
 
 type Live = { message: Message; content: string; reasoning: string };
 
+/** Each chat gets a page of its own: what is being written, said or wrong in one never shows in another.
+ *  Leaving a chat does not end its reply, which the server finishes and keeps. */
 export function ChatPage() {
   const { conversationId = "" } = useParams();
+  return <Chat key={conversationId} conversationId={conversationId} />;
+}
+
+function Chat({ conversationId }: { conversationId: string }) {
   const location = useLocation();
   const client = useQueryClient();
   const conversation = useConversation(conversationId);
@@ -120,7 +127,7 @@ export function ChatPage() {
 
   const messages = conversation.data?.messages ?? [];
   const totals = conversation.data?.totals;
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  const latestReply = continuable(messages);
   const busy = Boolean(live) || Boolean(pendingUser) || finished.length > 0;
 
   return (
@@ -144,7 +151,7 @@ export function ChatPage() {
                 key={m.id}
                 message={m}
                 attached={index > 0 && all[index - 1].role === "assistant" && all[index - 1].kind === "tool_call" && m.role === "assistant"}
-                canContinue={!busy && lastAssistant?.id === m.id}
+                canContinue={!busy && latestReply === m.id}
                 onContinue={continueFrom}
               />
             ))}

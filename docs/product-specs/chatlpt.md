@@ -12,7 +12,7 @@ network wholesale for inference, and that needs to know, per user, what the netw
 ## Motivation
 
 Public chat products hide two numbers: what the provider paid for the compute and what each
-answer costs the customer. ChatLPT shows both next to every reply. It is the reference application
+answer costs the customer. ChatLPT shows each person what every reply costs them, and an admin both (D42). It is the reference application
 for the livepeer-builder engine in embedded mode, and the reference for building such an app with
 coding agents.
 
@@ -41,7 +41,7 @@ coding agents.
 ### Chat
 
 - Looks and behaves like ChatGPT: a conversation sidebar, a composer, Markdown replies with code
-  blocks, a stop button, and a collapsible **Thinking** block when the model returns reasoning (D15).
+  blocks, a stop button (it stops the reading: the server finishes the reply, which is paid for), and a collapsible **Thinking** block when the model returns reasoning (D15).
 - One model at a time: the network app `blueclaw/chat/qwen3.8-27b` (Qwen3.8-27B, D40), served by vLLM on an
   approved orchestrator (D8). `CHATLPT_CHAT_APP` selects another. The page names the model its runner
   advertises.
@@ -152,4 +152,4 @@ admin sees both, on the admin page (D42).**
   runs beside it from the same compose file (D10).
 - Python 3.12 with uv, FastAPI; React with shadcn/ui served as static files; SQLite for both the app
   and the embedded engine (D11).
-- builder-core pinned to the streaming branch until it merges, then to a release (D2).
+- builder-core pinned by commit on its release branch (D2).

@@ -8,7 +8,7 @@
 [![shadcn/ui](https://img.shields.io/badge/components-shadcn%2Fui-000000)](https://ui.shadcn.com/)
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](web/tsconfig.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml)
-[![livepeer-builder streaming branch](https://img.shields.io/badge/livepeer--builder-m3%20stream--support%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
+[![livepeer-builder releases/m4](https://img.shields.io/badge/livepeer--builder-v0.3.0rc3%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
 [![Model](https://img.shields.io/badge/model-Qwen3.8--27B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
 [![Status](https://img.shields.io/badge/status-alpha%20%C2%B7%20streaming%20%2B%20images%20live-orange)](docs/PLANS.md)
 [![Agent-first](https://img.shields.io/badge/built-agent--first-8A2BE2)](docs/references/harness-engineering.md)
@@ -41,8 +41,8 @@ and a reference for building such an app agent-first, where the repository is th
 ## Motivation
 
 Public chat products hide what inference costs. Enterprises that run on open networks want the
-opposite: per user, per reply, what the network charged and what the tokens are worth. ChatLPT puts
-both next to each answer. It also exercises the builder engine in **embedded mode**, where the
+opposite: per user, what the network charged and what the tokens are worth. ChatLPT shows each person
+what they pay under every answer, and an admin both books side by side (D42). It also exercises the builder engine in **embedded mode**, where the
 application authenticates its own users, builds an `ActorContext`, and lets the engine own
 discovery, payment, failover and cost attribution.
 
@@ -89,7 +89,8 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | The payment stack runs beside the app from this repository's compose file, one signer per payer key | D9, D10 |
 | SQLite for the app and the embedded engine | D11 |
 | The context window is read from the model (`max_model_len`), not configured | D14 |
-| No CI, no beads, no attribution trailers; commit as you go, never push without review | D12, D13 |
+| No beads, no attribution trailers; commit as you go, never push without review | D12 |
+| The checks run locally and in GitHub CI | D13 |
 
 ## Architecture
 
@@ -99,10 +100,10 @@ One process, one container. Details and the layer rules are in [ARCHITECTURE.md]
 Browser ──session cookie──▶ chatlpt (FastAPI + static React)
                               ├─ services: auth, conversations, chat, context, billing, admin
                               ├─ store: SQLite  chatlpt.db
-                              └─ embedded livepeer-builder (streaming branch, D2)
+                              └─ embedded livepeer-builder (releases/m4, D2)
                                    ├─ store: SQLite  livepeer-builder.db
                                    ├─▶ node remote signer ──webhook──▶ Clearinghouse Batteries
-                                   └─▶ orchestrators running the app `chat` (vLLM)
+                                   └─▶ orchestrators running the chat app (vLLM, D40)
 ```
 
 A reply: the route authenticates the session, the chat service builds the message list within the
@@ -151,13 +152,15 @@ Without the payment stack the app boots in a degraded state: sign-in works, chat
 `/readyz` says why.
 
 ```sh
-cp deploy/.env.example deploy/.env    # fill CHATLPT_SESSION_SECRET at least
-uv run chatlpt migrate
-uv run chatlpt serve                  # http://localhost:3050
+export CHATLPT_SESSION_SECRET="$(uv run chatlpt gen-secret)"   # a new one signs everybody out
+uv run chatlpt serve                  # http://localhost:3050; applies migrations at start
 ```
 
-With the payment stack, see [Deploy](#deploy). Every reply spends real money from the shared
-allocation; the amounts are tiny (about $0.00003 for a short reply) but they are real.
+ChatLPT reads its settings from the environment. `deploy/.env` is Compose's file: `chatlpt serve` does not
+load it, and its `/app/...` paths are the container's.
+
+With the payment stack, see [Deploy](#deploy). Every reply spends real money from the user's own
+allocation (D31); the amounts are tiny (about $0.00003 for a short reply) but they are real.
 
 ## Deploy
 
@@ -169,8 +172,12 @@ published, on loopback. Put a TLS proxy in front for anything but local use.
 
 ```sh
 cd deploy
+cp .env.example .env && chmod 600 .env       # Compose reads it for every command below
 python3 init-secrets.py                      # Batteries creds, engine token, webhook, Kafka users
 # add, mode 0600: secrets/rpc-url, secrets/keystore.json, secrets/keystore-password
+# fill in .env: CHATLPT_SESSION_SECRET   uv run chatlpt gen-secret
+#               LPB_SECRET_KEY           uv run lpb gen-secret-key (keep it: it seals the users' payment keys)
+#               LPB_BATTERIES_TOKEN      the content of secrets/engine-token
 docker compose up -d clearinghouse signer discovery
 ./first-run.sh                               # ChatLPT's grant → CHATLPT_TENANT_ID in .env
 docker compose up -d chatlpt
@@ -190,14 +197,16 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | --- | --- |
 | `CHATLPT_DATABASE_URL` | SQLite URL for the app database |
 | `CHATLPT_PUBLIC_BASE_URL`, `CHATLPT_HTTP_HOST`, `CHATLPT_HTTP_PORT` | Where the app is reached (OAuth callbacks need the base URL) |
-| `CHATLPT_SESSION_SECRET` | Signs session cookies |
+| `CHATLPT_SESSION_SECRET`, `CHATLPT_SESSION_TTL_HOURS` | Signs session cookies; how long a sign-in lasts (two weeks) |
 | `CHATLPT_SIGN_IN` | Who signs in: `local` (default: email and password, Google, GitHub), `company` (the company's issuer alone) or `both` ([guide](docs/guides/enterprise-sign-in.md)) |
-| `CHATLPT_ALLOW_SIGNUP`, `CHATLPT_TRUST_FORWARDED_FOR` | Open signup (default on; close it for a public deployment); rate-limit by `X-Forwarded-For` behind a proxy |
+| `CHATLPT_ALLOW_SIGNUP` | Open signup (default on; close it for a public deployment) |
+| `CHATLPT_TRUST_FORWARDED_FOR`, `CHATLPT_TRUSTED_PROXY_HOPS` | Rate-limit by `X-Forwarded-For` behind a proxy, and how many proxies of yours add to it ([RELIABILITY](docs/RELIABILITY.md#behind-a-proxy)) |
 | `CHATLPT_GOOGLE_CLIENT_ID/SECRET`, `CHATLPT_GITHUB_CLIENT_ID/SECRET` | Enable each sign-in button |
 | `CHATLPT_SYSTEM_PROMPT`, `CHATLPT_TEMPERATURE`, `CHATLPT_MAX_OUTPUT_TOKENS` | Model defaults; the output limit covers answer plus thinking |
 | `CHATLPT_DEFAULT_THINKING`, `CHATLPT_THINKING_BUDGET_LOW/MEDIUM/HIGH` | The per-conversation thinking level and its chain-of-thought caps |
 | `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`fal`, or `openai` for the `openai.images.v1` profile, D30), where files live, how long, and the vendor's price table |
-| `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | Last-resort override of the derived context window |
+| `CHATLPT_REPLY_TIMEOUT_S`, `CHATLPT_REPLY_IDLE_TIMEOUT_S` | The longest a reply may take, and the longest silence inside one |
+| `CHATLPT_HISTORY_TURN_LIMIT`, `CHATLPT_MODEL_INFO_TTL_HOURS`, `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | How many earlier turns are sent at most; how long a cached context window is used when discovery is silent; a last-resort override of it |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
 | `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps). The client is also the one company sign-in uses |
@@ -215,8 +224,8 @@ The buffered adapter remains for an engine without `jobs.stream`; it still needs
 ## Working in this repository
 
 Start with [AGENTS.md](AGENTS.md). Humans steer; agents execute; the repository is the only context
-an agent has. There is no CI yet; run the checks that exist for what you changed and say which ones
-you ran. Commit as you go. Never push without a human review. No attribution trailers.
+an agent has. Run the checks that exist for what you changed and say which ones
+you ran; `.github/workflows/ci.yml` runs them all (D13). Commit as you go. Never push without a human review. No attribution trailers.
 
 ## License
 

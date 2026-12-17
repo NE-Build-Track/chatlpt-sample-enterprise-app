@@ -50,3 +50,11 @@ def test_the_image_api_names_the_runner_s_profile() -> None:
     assert Settings.from_env({"CHATLPT_IMAGE_API": "fal"}).image_api == "fal"
     with pytest.raises(ValidationError, match="image_api"):
         Settings.from_env({"CHATLPT_IMAGE_API": "other"})
+
+
+def test_the_number_of_proxies_is_at_least_one() -> None:
+    assert Settings().trusted_proxy_hops == 1
+    assert Settings.from_env({"CHATLPT_TRUSTED_PROXY_HOPS": "2"}).trusted_proxy_hops == 2
+    for wrong in ("0", "-1", "many", "11"):
+        with pytest.raises(ValidationError, match="trusted_proxy_hops"):
+            Settings.from_env({"CHATLPT_TRUSTED_PROXY_HOPS": wrong})

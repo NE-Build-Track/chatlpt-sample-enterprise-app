@@ -2,10 +2,11 @@
 
 How ChatLPT uses livepeer-builder: the classes on each side of the boundary, and the flows that cross
 it. Every box and message is a real class, method, route or setting in this repository or in
-builder-core, so each diagram leads to the code. The diagrams were drawn for builder-core
-`v0.2.0` (`28ae6a9`); the pin is now `releases/m4` `c180610` (D2), where payment is per actor (D31): livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the
-engine's own paid call (D53, D54), `JobCost.billable`, and the M3 repeat rules (D57) and payment failure
-reasons (D58).
+builder-core, so each diagram leads to the code. They are for the pinned `releases/m4` `c180610` (D2): payment per
+actor (D31), livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the engine's own paid
+call (D53, D54), `JobCost.billable`, and the repeat rules (D57) and payment failure reasons (D58). The flows drawn are
+a reply, its picture and its cost. Voice calls, background pictures, MCP and company sign-in are told step by step in
+[ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 This is the consumer's view. The engine's own interfaces and its REST server are drawn in builder-core's
 [interfaces-and-http-servers.md](https://github.com/NE-Build-Track/livepeer-builder-core/blob/tasks/mz/interface-walkthrough/docs/design-docs/interfaces-and-http-servers.md).
@@ -30,14 +31,14 @@ flowchart LR
     Disc["discovery (livepeer/node livepeer-discovery, static list)"]
     Signer["signer (livepeer-node)"]
     CH["clearinghouse (Batteries)"]
-    Orch["Orchestrators: chat and image runners"]
-    IdP["Google, GitHub"]
+    Orch["Orchestrators: chat, image and voice runners"]
+    IdP["Google, GitHub, the company's issuer"]
     Browser -->|"session cookie, SSE"| App
     App -->|"ActorApi calls, in-process"| Eng
     App --> IdP
-    App -->|"fetch generated image bytes"| Orch
+    App -->|"fetch a picture kept behind a URL (fal format)"| Orch
     Eng -->|"LPB_DISCOVERY_URL: GET /discovery"| Disc --> Orch
-    Eng -->|"sign (shared lpg_ key)"| Signer -->|"webhook"| CH
+    Eng -->|"sign (the user's own key)"| Signer -->|"webhook"| CH
     Eng -->|"paid HTTP"| Orch
     Eng -->|"GET /v1/usage"| CH
 ```
@@ -55,7 +56,9 @@ flowchart LR
 | `jobs.run` | A reply when the transport cannot stream, the model card (`GET /v1/models`) and every image | `BufferedEngineChat`, `EngineImages` |
 | `jobs.report_usage` | Token counts after a reply, a courtesy copy | `BufferedEngineChat.report_usage` |
 | `jobs.submit`, `get`, `result`, `cancel`, `list_jobs` | A picture drawn in the background (D44), settled by `services/background.py` | `EnginePictureJobs` |
-| `costs.for_job`, `costs.summary` | The network cost of a message or image, and a user's totals, read each time they are shown (D29) | `BufferedEngineChat.wholesale`, `network_totals` |
+| `sessions.open`, `forward`, `connect`, `close` | A voice call (D32) | `EngineVoice` |
+| `mount_mcp`, `actor_of` | ChatLPT's MCP endpoint (D39) | `http/mcp.py` |
+| `costs.for_job`, `costs.summary` | Each recent reply's network cost, held against its price (D41), and a user's totals for admins (D29, D42) | `BufferedEngineChat.wholesale`, `network_totals` |
 | `health()`, `discovery.candidates` | Readiness: can a reply or an image run now? | `BufferedEngineChat.ready`, `EngineImages.ready` |
 | `JobFailed` and the `EngineError`s | Translated into ChatLPT's own errors at the adapter | `adapters/engine_failures.py` (`failure_from`) |
 
@@ -80,7 +83,8 @@ classDiagram
         +store AppStore
         +backend ChatBackend?
         +auth, conversations, chat, context
-        +images, network, billing, admin
+        +images, background, jobs, voice
+        +network, billing, admin, links, company
         -engine ActorApi?
     }
     class build_engine {
@@ -98,6 +102,10 @@ classDiagram
         +async fetch() Runner[]
         +model_from_discovery(app) ModelInfo?
     }
+    class ChatPriceCheck {
+        +fault() str?
+        +refusal() str?
+    }
     class StreamingEngineChat
     class BufferedEngineChat
     class EngineImages
@@ -110,7 +118,9 @@ classDiagram
     Application --> SqlStore
     Application --> StreamingEngineChat : if engine.jobs.streaming
     Application --> BufferedEngineChat : otherwise
-    Application --> EngineImages : if tools are on
+    Application --> EngineImages : if tools are on (or EngineOpenAIImages, D30)
+    Application --> ChatPriceCheck : the price file is for the model served (D41)
+    StreamingEngineChat ..> ChatPriceCheck : refuses, in ready()
     Application --> FilteredDiscovery : as ModelMetadataSource
 ```
 
@@ -210,6 +220,10 @@ classDiagram
         +start_continue(user, conversation_id, message_id) ReplyQueue
         +async drain() None
     }
+    class ReplyTasks {
+        +detach(events) ReplyQueue
+        +async drain() None
+    }
     class ContextService {
         +async window(user_id, app) int
         +fit(system_prompt, history, window, reserve)$ turns, dropped
@@ -219,9 +233,10 @@ classDiagram
         +async expire_old() int
     }
     class NetworkCostService {
-        +async with_costs(user_id, messages) Message[]
-        +async user_totals(user_id, start, end) UsageTotals
-        +async totals_by_user(users, start, end) UsageTotals[]
+        +async retail_totals(user_id, start, end) UsageTotals
+        +async user_totals(user_id, start, end) BothBooks
+        +async totals_by_user(users, start, end) BothBooks[]
+        +async warn_above_retail(since, until) None
     }
     class BillingService {
         +retail(usage, thinking) Money
@@ -254,6 +269,8 @@ classDiagram
     ChatService --> ImageService
     ChatService --> BillingService
     ChatService --> ConversationService
+    ChatService --> ReplyTasks : each reply in its own task
+    ConversationService --> ImageFiles : a deleted chat's pictures
     ChatService --> AppStore : messages, ledger
     ContextService --> ChatBackend : model_info
     ContextService --> ModelMetadataSource
@@ -296,6 +313,10 @@ classDiagram
     class chat_router {
         /api: model, conversations, messages SSE, continue, images, usage/me
     }
+    class other_routers {
+        company, connect, jobs, voice (with its WebSocket)
+        and the MCP endpoint, when it is on
+    }
     class admin_router {
         /api/admin: users, disabled
     }
@@ -305,6 +326,7 @@ classDiagram
     create_app ..> auth_router
     create_app ..> chat_router
     create_app ..> admin_router
+    create_app ..> other_routers
     chat_router ..> csrf_guard
     chat_router ..> Application : services
     current_user_dependency ..> Application : auth.current
@@ -346,10 +368,11 @@ sequenceDiagram
     CLI->>U: serve(create_app(app))
     U->>App: start()
     App->>Eng: start() (recover jobs, first discovery, background loops)
-    App->>App: task image-retention
+    App->>App: refuse a price file for another model than discovery named
+    App->>App: tasks background-pictures, image-retention, above-retail
     Op->>U: SIGTERM
     U->>App: stop()
-    App->>App: chat.drain() (replies in flight finish and are saved)
+    App->>App: voice.drain() and chat.drain() side by side, each within a limit (what is left ends uncertain)
     App->>Eng: stop()
     App->>Store: close()
 ```
@@ -421,7 +444,7 @@ sequenceDiagram
     Chat->>Store: add_message(assistant placeholder, state streaming)
     Chat-->>Br: event start
     Chat->>SEC: open_reply(user_id, turns, params, operation_ref=placeholder id, tools)
-    SEC->>Eng: stream(actor_for(user_id), JobRequest(stream, include_usage, idle_timeout_s))
+    SEC->>Eng: stream(actors.payer(user_id), JobRequest(stream, include_usage, idle_timeout_s))
     Note over Eng: admission, attempt, payment, failover (after payment only to another orchestrator)
     Eng-->>SEC: JobStream
     SEC-->>Chat: StreamingReply(JobStream, orchestrator_url)
@@ -490,10 +513,10 @@ sequenceDiagram
     loop at most two calls
         Chat->>Img: generate(user, conversation, message_id, prompt, image_size)
         Img->>EI: generate(user_id, prompt, size, operation_ref=image id)
-        EI->>Eng: run(actor, JobRequest(image app, path /, timeout_s 120))
-        Eng-->>EI: JobResult (the runner's temporary image URL)
-        EI-->>Img: EngineImageResult(url, size, seed, job_id)
-        Img->>Files: fetch(url), save(image_id, bytes)
+        EI->>Eng: run(actor, JobRequest(image app, timeout_s 120))
+        Eng-->>EI: JobResult (the PNG itself, or a temporary URL from the fal app)
+        EI-->>Img: ImageResult(data or url, size, seed, job_id)
+        Img->>Files: fetch(url) when there is one, save(image_id, bytes)
         Img->>Store: add_image, record(UsageRecord kind image)
         Img-->>Chat: GeneratedImage
         Chat-->>Br: event image

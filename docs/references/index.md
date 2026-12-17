@@ -5,7 +5,7 @@ observed. Re-check before relying on one.
 
 | Reference | What it records |
 | --- | --- |
-| [builder-engine.md](builder-engine.md) | What ChatLPT uses from `livepeer-builder` (streaming branch, D2) in embedded mode |
+| [builder-engine.md](builder-engine.md) | What ChatLPT uses from `livepeer-builder` (`releases/m4`, D2) in embedded mode |
 | [qwen-runner.md](qwen-runner.md) | The `blueclaw/chat/qwen3.8-27b` vLLM runner, the default since D40: endpoints, streaming, usage, reasoning |
 | [qwen-pricing.md](qwen-pricing.md) | Alibaba Cloud list prices used for the retail book |
 | [fal-pricing.md](fal-pricing.md) | What ChatLPT charges for a picture, what the network asks, and fal.ai's list prices |

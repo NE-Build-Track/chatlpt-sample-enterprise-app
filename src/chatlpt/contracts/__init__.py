@@ -14,6 +14,7 @@ from chatlpt.contracts.billing import (
     WholesaleStatus,
 )
 from chatlpt.contracts.chat import (
+    UNKNOWN_MODEL,
     ChatParams,
     ChatTurn,
     ChunkKind,
@@ -45,7 +46,6 @@ from chatlpt.contracts.identity import (
     NewUser,
     OAuthIdentity,
     OAuthProviderName,
-    SessionClaims,
     User,
 )
 from chatlpt.contracts.jobs import (
@@ -80,6 +80,7 @@ __all__ = [
     "NOT_CONNECTED",
     "OPEN_STATES",
     "UNCLAIMED_PREFIX",
+    "UNKNOWN_MODEL",
     "AppHealth",
     "BackgroundPicture",
     "BothBooks",
@@ -123,7 +124,6 @@ __all__ = [
     "ReplyEventType",
     "ReplyState",
     "Role",
-    "SessionClaims",
     "ThinkingLevel",
     "TokenUsage",
     "ToolCall",

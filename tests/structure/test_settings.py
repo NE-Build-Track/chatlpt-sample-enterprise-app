@@ -11,7 +11,12 @@ from pathlib import Path
 
 from livepeer_builder import EngineSettings
 
+from chatlpt import cli
+from chatlpt.config import Settings
+from chatlpt.services import reply_tasks, voice
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "chatlpt"
+DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 ENV_NAMES = {"environ", "environb", "getenv", "getenvb", "putenv", "unsetenv"}
 ALLOWED = {SRC / "config.py"}
 
@@ -51,19 +56,37 @@ def test_only_config_reads_the_environment() -> None:
 
 def test_the_env_example_has_no_comment_after_an_empty_setting() -> None:
     """Compose reads ``NAME=   # why`` as the value ``# why``, and a copy of the file then does not start."""
-    example = Path(__file__).resolve().parents[2] / "deploy" / ".env.example"
-    wrong = [line for line in example.read_text().splitlines() if re.match(r"[A-Z_]+=\s+#", line)]
+    example = (DEPLOY / ".env.example").read_text()
+    wrong = [line for line in example.splitlines() if re.match(r"[A-Z_]+=\s+#", line)]
     assert not wrong, f"move each comment to the line above its setting in deploy/.env.example: {wrong}"
 
 
 def test_compose_gives_the_engine_time_to_stop() -> None:
-    """Docker kills a container 10 s after asking it to stop. The engine waits longer for work already paid."""
-    compose = (Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml").read_text()
+    """Docker kills a container 10 s after asking it to stop. What a stop waits for, one after the other:
+    uvicorn for open connections, then calls and replies (side by side), then the engine for paid work."""
+    compose = (DEPLOY / "compose.yaml").read_text()
     grace = re.search(r"^    stop_grace_period: (\d+)s$", compose, re.MULTILINE)
-    needed = 0.0
+    before = cli.CONNECTIONS_S + max(voice.DRAIN_S + voice.GIVE_UP_S, reply_tasks.DRAIN_S + reply_tasks.END_S)
+    needed = before
     for name in ("stream_drain_timeout_s", "session_drain_timeout_s", "async_drain_timeout_s"):
         ours = re.search(rf'^      LPB_{name.upper()}: "(\d+)"', compose, re.MULTILINE)
         needed += float(ours[1]) if ours else EngineSettings.model_fields[name].default
     assert grace is not None and int(grace[1]) > needed, (
-        f"set chatlpt's stop_grace_period in deploy/compose.yaml to more than the engine's {needed:.0f} s"
+        f"set chatlpt's stop_grace_period in deploy/compose.yaml to more than the {needed:.0f} s a stop can "
+        f"take: {before:.0f} in ChatLPT, the rest in the engine"
     )
+
+
+def test_compose_leaves_the_price_files_to_the_env_file() -> None:
+    """``environment`` wins over ``env_file``: a price file set there silently overrides the operator's (D37).
+    The image already has a default for each."""
+    forced = re.findall(
+        r"^\s+(CHATLPT_\w*PRICING_FILE):", (DEPLOY / "compose.yaml").read_text(), re.MULTILINE
+    )
+    assert not forced, f"remove {forced} from deploy/compose.yaml: deploy/.env could not change it"
+
+
+def test_the_env_example_names_every_setting() -> None:
+    example = (DEPLOY / ".env.example").read_text()
+    missing = [n for n in Settings.model_fields if not re.search(rf"\bCHATLPT_{n.upper()}\b", example)]
+    assert not missing, f"add CHATLPT_<NAME> with its default to deploy/.env.example: {missing}"
