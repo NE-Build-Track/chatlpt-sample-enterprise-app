@@ -117,8 +117,8 @@ def test_image_price_table_loads_and_missing_file_fails() -> None:
     klein = FileImagePriceSource(ROOT / Settings().image_pricing_file).table()  # the default app's (D37)
     assert klein.model == "fal-ai/flux-2/klein/4b"
     assert (
-        str(klein.price_per_unit) == "0.005" and klein.unit == "picture"
-    )  # fal's list price, one per picture
+        str(klein.price_per_unit) == "0.04" and klein.unit == "picture"
+    )  # the owner's price, one per picture
 
 
 IMAGE_RUNNER = runner(IMAGE_APP, url="https://ai1/app", orchestrator_url="https://ai1:8936")

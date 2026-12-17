@@ -63,7 +63,7 @@ and plans checked in as artifacts.
 - **Images, the way ChatGPT does them:** the assistant decides when to draw. It calls a
   `generate_image` tool, the app runs FLUX.2 [klein] 4B (`text-to-image`, D37) through the
   engine, keeps the file, and the model captions the result. Each image shows its retail price
-  (one flat price per picture, $0.005, D41).
+  (one flat price per picture, $0.04, D41).
 - Under each reply: prompt, completion and reasoning tokens, and what the user pays, from Alibaba
   Cloud's Qwen list prices.
 - Conversation sidebar, rename and delete, per-conversation and per-month totals.
