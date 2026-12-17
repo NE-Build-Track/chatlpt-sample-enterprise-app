@@ -303,10 +303,6 @@ class ModelMetadataSource(Protocol):
 
     def model_from_discovery(self, app: str) -> ModelInfo | None: ...
 
-    def thinks(self, app: str) -> bool:
-        """False when a runner of the app declares that its model answers without reasoning (D35)."""
-        ...
-
 
 class ModelInfoCache(Protocol):
     async def get_model_info(self, app: str) -> ModelInfo | None: ...

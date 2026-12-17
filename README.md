@@ -203,8 +203,9 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_TRUST_FORWARDED_FOR`, `CHATLPT_TRUSTED_PROXY_HOPS` | Rate-limit by `X-Forwarded-For` behind a proxy, and how many proxies of yours add to it ([RELIABILITY](docs/RELIABILITY.md#behind-a-proxy)) |
 | `CHATLPT_GOOGLE_CLIENT_ID/SECRET`, `CHATLPT_GITHUB_CLIENT_ID/SECRET` | Enable each sign-in button |
 | `CHATLPT_SYSTEM_PROMPT`, `CHATLPT_TEMPERATURE`, `CHATLPT_MAX_OUTPUT_TOKENS` | Model defaults; the output limit covers answer plus thinking |
+| `CHATLPT_CHAT_THINKING` | `true` (default). Set `false` for a chat model that cannot think: the thinking menu goes and no reply asks for it (D35) |
 | `CHATLPT_DEFAULT_THINKING`, `CHATLPT_THINKING_BUDGET_LOW/MEDIUM/HIGH` | The per-conversation thinking level and its chain-of-thought caps |
-| `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`fal`, or `openai` for the `openai.images.v1` profile, D30), where files live, how long, and the vendor's price table |
+| `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGE_MODEL`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`fal`, or `openai` for OpenAI's image request, D30), the model that request names (D45), where files live, how long, and the vendor's price table |
 | `CHATLPT_REPLY_TIMEOUT_S`, `CHATLPT_REPLY_IDLE_TIMEOUT_S` | The longest a reply may take, and the longest silence inside one |
 | `CHATLPT_HISTORY_TURN_LIMIT`, `CHATLPT_MODEL_INFO_TTL_HOURS`, `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | How many earlier turns are sent at most; how long a cached context window is used when discovery is silent; a last-resort override of it |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |

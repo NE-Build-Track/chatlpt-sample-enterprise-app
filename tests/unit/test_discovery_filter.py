@@ -174,52 +174,32 @@ async def test_nothing_is_warned_without_a_retail_to_compare_against() -> None:
     assert [r.url.split("/")[2] for r in runners] == ["dear.example"]
 
 
-async def test_the_runner_standards_envelope_names_the_model_and_its_window() -> None:
-    """``runner_contract`` 1, as the standard's tool writes it for a chat runner: no ``max_context`` key."""
-    envelope = {
+async def test_the_live_runner_standards_record_says_nothing() -> None:
+    """Decided on 17 December 2026 (D45): the runner is kept, as its app and price say enough to use it, but its
+    model and window are not read, though its limits stand where the older format has them."""
+    record = {
         "runner_contract": 1,
         "model": {"name": "qwen2.5-7b-instruct", "source": "hf:Qwen/Qwen2.5-7B-Instruct-AWQ"},
-        "endpoints": {"chat_completions": {"profile": "openai.chat.v2"}},
         "limits": {"context_tokens": 16384},
         "reasoning": {"default": "off"},
     }
-    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
-    await discovery.fetch()
-    model = discovery.model_from_discovery(APP)
-    assert model is not None and (model.model_id, model.max_model_len) == ("qwen2.5-7b-instruct", 16384)
-    no_limit = {**envelope, "limits": {}}
-    silent = filtered(Listed(chat("https://one.example", json.dumps(no_limit))), frozenset())
-    await silent.fetch()
-    assert silent.model_from_discovery(APP) is None
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(record))), frozenset())
+    assert len(await discovery.fetch()) == 1
+    assert discovery.model_from_discovery(APP) is None
 
 
-async def test_the_standards_earlier_envelope_names_the_model_beside_its_limits() -> None:
+async def test_an_inference_contract_record_names_the_model_beside_its_limits() -> None:
     """``inference_contract`` 1, as the Qwen3.8 runner on open-pool advertised it on 15 December 2026."""
-    envelope = {
+    record = {
         "inference_contract": 1,
         "model_name": "qwen3.8-27b",
         "endpoints": {"chat_completions": {"profile": "openai.chat.v1"}},
         "limits": {"context_tokens": 262144},
     }
-    discovery = filtered(Listed(chat("https://one.example", json.dumps(envelope))), frozenset())
+    discovery = filtered(Listed(chat("https://one.example", json.dumps(record))), frozenset())
     await discovery.fetch()
     model = discovery.model_from_discovery(APP)
     assert model is not None and (model.model_id, model.max_model_len) == ("qwen3.8-27b", 262144)
-
-
-async def test_a_model_thinks_unless_one_of_its_runners_declares_reasoning_off() -> None:
-    """The engine may pick any runner of the app, so one that answers without reasoning decides for all."""
-
-    def runner_saying(default: str | None, host: str) -> Runner:
-        reasoning = {} if default is None else {"reasoning": {"default": default}}
-        return chat(f"https://{host}", json.dumps({"runner_contract": 1, **reasoning}))
-
-    for declared, thinks in (((None,), True), (("on",), True), (("off",), False), (("on", "off"), False)):
-        runners = [runner_saying(default, f"r{i}.example") for i, default in enumerate(declared)]
-        discovery = filtered(Listed(*runners), frozenset())
-        await discovery.fetch()
-        assert discovery.thinks(APP) is thinks, declared
-    assert filtered(Listed(), frozenset()).thinks(APP) is True  # nothing read yet
 
 
 async def test_the_engines_own_reader_feeds_the_filter() -> None:

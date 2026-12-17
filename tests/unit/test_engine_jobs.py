@@ -54,7 +54,9 @@ def pictures(
 ) -> tuple[FakeEngine, EnginePictureJobs]:
     engine = FakeEngine(replies={(OPENAI_APP, OPENAI_PATH): reply}, runners=runners)
     actors = engine_actors(allotments)
-    return engine, EnginePictureJobs(engine, actors, EngineOpenAIImages(engine, actors, app=OPENAI_APP))
+    return engine, EnginePictureJobs(
+        engine, actors, EngineOpenAIImages(engine, actors, app=OPENAI_APP, model=FLUX2)
+    )
 
 
 async def test_a_picture_is_queued_as_the_users_own_job_and_read_back() -> None:
@@ -160,7 +162,7 @@ async def test_a_price_the_orchestrator_would_not_be_paid_is_an_admins_matter_an
     assert (failed.failure.category, failed.failure.recovery) == ("payment", "admin")
     told = explain(failed.failure)
     assert told.title == "It could not be paid for" and "admin" in told.next_step
-    in_chat = EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP)
+    in_chat = EngineOpenAIImages(engine, engine_actors(), app=OPENAI_APP, model=FLUX2)
     with pytest.raises(ChatUnavailable, match="payment wallet") as raised:
         await in_chat.generate(ALICE, "a fox", "square", operation_ref="ref-2")
     assert raised.value.failure is not None and raised.value.failure.category == "payment"
@@ -214,7 +216,7 @@ async def test_an_allotment_that_fails_says_whether_waiting_can_help(
 
 def background(engine: Any, store: MemoryStore) -> BackgroundPictures:
     actors = EngineActors(engine.payments, tenant_id="default", allotment_usd=Decimal("0.25"))
-    images = EngineOpenAIImages(engine, actors, app=OPENAI_APP)
+    images = EngineOpenAIImages(engine, actors, app=OPENAI_APP, model=FLUX2)
     return BackgroundPictures(
         EnginePictureJobs(engine, actors, images),
         store,

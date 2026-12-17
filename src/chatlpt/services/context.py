@@ -25,7 +25,9 @@ class ContextService:
         ttl: timedelta,
         override: int | None,
         metadata: ModelMetadataSource | None = None,
+        thinking: bool = True,
     ) -> None:
+        self.thinking = thinking  # whether the chat model can be asked to think at all (D35)
         self._backend = backend
         self._metadata = metadata
         self._cache = cache
@@ -70,10 +72,6 @@ class ContextService:
             extra={"event": "context.window_defaulted", "window": LAST_RESORT_WINDOW},
         )
         return LAST_RESORT_WINDOW
-
-    def thinks(self, app: str) -> bool:
-        """Whether the model may be asked to think. Yes, unless a runner declares otherwise (D35)."""
-        return self._metadata is None or self._metadata.thinks(app)
 
     async def model(self, app: str) -> ModelInfo | None:
         """What the app's runners say of their model now, else what was last cached; None while no runner can

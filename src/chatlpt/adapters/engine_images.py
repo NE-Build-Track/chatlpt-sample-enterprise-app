@@ -1,7 +1,7 @@
 """The ImageBackend over the embedded engine: one buffered ``jobs.run`` per picture (D25, D30).
 
 Two image apps speak two formats. ``EngineImages`` is the fal FLUX app: a preset name in, a temporary URL
-out. ``EngineOpenAIImages`` is the ``openai.images.v1`` runner profile: a ``WIDTHxHEIGHT`` size in, the PNG
+out. ``EngineOpenAIImages`` is OpenAI's own image request: a ``WIDTHxHEIGHT`` size in, the PNG
 as base64 inside the answer, and no URL.
 """
 
@@ -27,7 +27,6 @@ from livepeer_builder import (
 
 from chatlpt.adapters.engine_actors import EngineActors
 from chatlpt.adapters.engine_failures import failure_from, unpayable
-from chatlpt.adapters.envelope import read_envelope
 from chatlpt.adapters.images import IMAGE_TYPES
 from chatlpt.errors import ChatUnavailable, Conflict, ReplyFailed
 
@@ -114,10 +113,10 @@ async def _run(
     return data, result.job.id, attempt.orchestrator_url if attempt else None
 
 
-# -- the openai.images.v1 profile (D30) ----------------------------------------------------------------
+# -- OpenAI's image request (D30) ---------------------------------------------------------------------
 
 OPENAI_IMAGES_PATH = "/v1/images/generations"
-# One size for every preset. The profile takes WIDTHxHEIGHT, each side 256 to 2048, but on 18 November
+# One size for every preset. The format takes other shapes as WIDTHxHEIGHT, but on 18 November
 # 2026 the one runner that offers it (text-to-image on ai1) drew 512x512 and answered 400 to 1024x768,
 # and a refused request is still charged. Until that runner takes the tool's other shapes, a preset
 # only names the picture the model wanted; the answer's PNG says what was drawn (docs/references/
@@ -152,12 +151,12 @@ class OpenAIImageResult:
             raise ReplyFailed("the image app's answer is not a PNG image", payment_sent=True)
         if len(image) > _MAX_BYTES:
             raise ReplyFailed("the image is larger than the 25 MB limit", payment_sent=True)
-        self.url = ""  # the profile returns no URL
+        self.url = ""  # the answer holds the picture, not a URL
         self.data: bytes | None = image
         self.width, self.height = size  # what the runner drew, which may differ from what was asked
-        self.seed: int | None = None  # the profile does not report the seed it used
+        self.seed: int | None = None  # the answer does not say which seed was used
         self.content_type = "image/png"
-        self.flagged = False  # the profile has no safety checker
+        self.flagged = False  # the format has no safety checker
         self.job_id = job_id
         self.orchestrator_url = orchestrator_url
 
@@ -173,40 +172,32 @@ def picture_from(
 
 
 class EngineOpenAIImages:
-    """The ImageBackend for a runner that speaks ``openai.images.v1`` (D30)."""
+    """The ImageBackend for a runner that takes OpenAI's image request (D30). The operator names the model
+    (``CHATLPT_IMAGE_MODEL``); nothing is read from the runner's metadata (D45)."""
 
     refuses_at_first = True  # ai1's runner answers 400 to a first request and draws the same one next (T13)
 
-    def __init__(self, engine: ActorApi, actors: EngineActors, *, app: str, max_attempts: int = 2) -> None:
+    def __init__(
+        self, engine: ActorApi, actors: EngineActors, *, app: str, model: str, max_attempts: int = 2
+    ) -> None:
         self._engine = engine
         self._actors = actors
         self.app = app
+        self._model = model
         self._max_attempts = max_attempts
-
-    def _model(self) -> str | None:
-        names = (
-            read_envelope(runner.metadata).model_name
-            for runner in self._engine.discovery.candidates(self.app)
-        )
-        return next((name for name in names if name), None)
 
     def ready(self) -> tuple[bool, str | None]:
         if not self._engine.discovery.candidates(self.app):
             return False, f"no runner advertises {self.app} on the approved orchestrators"
-        if self._model() is None:
-            return False, f"no runner for {self.app} names its model"
         return True, None
 
     def request(self, prompt: str, image_size: str, operation_ref: str) -> JobRequest:
-        model = self._model()
-        if model is None:  # the profile requires it; asking without it would pay for a refusal
-            raise ChatUnavailable(f"no runner for {self.app} names its model")
         return JobRequest(
             app=self.app,
             path=OPENAI_IMAGES_PATH,
             method="POST",
-            # ``response_format`` is left out: b64_json is the profile's only value and its default.
-            payload={"model": model, "prompt": prompt, "n": 1, "size": _SIZE},
+            # ``response_format`` is left out: the runner refuses a request with it, and answers b64_json.
+            payload={"model": self._model, "prompt": prompt, "n": 1, "size": _SIZE},
             operation_ref=operation_ref,
             max_attempts=self._max_attempts,
             timeout_s=120,

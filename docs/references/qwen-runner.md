@@ -32,7 +32,7 @@ studio's `runner-schemas/blueclaw_chat_qwen3.8-27b.openapi.json`). Re-verify on 
 - **Reasoning:** with `chat_template_kwargs.enable_thinking: true` the reply carries `message.reasoning`, but
   `usage.completion_tokens_details` was absent, so reasoning tokens are counted inside `completion_tokens`.
 - **2026-12-15, `open-pool`:** $0.0000138889 per second, four replies at a time, 262144 tokens of context, and a
-  certificate the system trust store accepts. Its metadata is the runner standard's earlier form
+  certificate the system trust store accepts. Its metadata is the older form
   (`inference_contract` 1: `model_name`, `limits.context_tokens`) and says nothing of reasoning. Thinking on and
   off, the image tool, usage and continuation all worked in five paid replies
   ([evidence](evidence/2026-12-15-qwen38-chat.md)). The first 10 seconds are paid at once, then about every 5.
