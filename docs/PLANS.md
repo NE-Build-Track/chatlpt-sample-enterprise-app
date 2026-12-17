@@ -21,8 +21,8 @@ acceptance checks pass, in the same commit. Known shortcuts go to
 | [plan-08-dependency-injection](exec-plans/completed/plan-08-dependency-injection.md) | Move onto builder-core's DI refactor: `create` with decorate, settings as values, `ActorApi`, `FakeEngine` | completed 2026-10-23; shown live on the deployed stack (23 replies and checks); pinned to `releases/m3` `629f1ab` (PRs #41 to #44 merged) |
 | [plan-09-network-voice](exec-plans/active/plan-09-network-voice.md) | Spoken calls with the network's voice runner | in review |
 | [plan-10-enterprise-worker](exec-plans/active/plan-10-enterprise-worker.md) | ChatLPT pays through a clearinghouse someone else operates | in review |
-| [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; a paid run and ChatGPT remain |
-| [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built, D44 accepted; a paid picture remains (`ai1` refused the payment on 2026-12-16) |
+| [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; paid questions from Claude Code shown live; ChatGPT remains |
+| [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built, D44 accepted; a paid picture, restarted while it was drawn, shown live on 2026-12-16 |
 | [plan-13-company-sign-in](exec-plans/active/plan-13-company-sign-in.md) | Sign in with a company's own accounts, at any OpenID Connect issuer (ISS-33) | built, D43 accepted; checked against the local Keycloak, with a paid reply on 2026-12-16 |
 
 Small changes do not need a plan; they need a test and a sentence in the commit.

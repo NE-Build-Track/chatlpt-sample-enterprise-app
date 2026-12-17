@@ -53,3 +53,6 @@ One paid reply for each of two tenants followed ([evidence](evidence/2026-12-14-
 with a deposit of 0.2188 ETH and a reserve of 0.12 ETH, before payment: 400 `quote cannot be paid within ticket EV and
 funding limits`, which livepeer/node has answered since v1.0.11. Whether its ticket limits or the reserve it could still count on
 was the reason is only in its own configuration.
+At 23:07 UTC it quoted the same payer again. Of three pictures then asked for, the first was refused with 400 `Unsupported or
+invalid input` and drawn at the second ask (T13), in 33 seconds. The other two, at 23:13 and 23:15, ended after 10 to 13 seconds with
+502 `Model execution failed`: paid for, not asked again, not charged to the user, and shown as uncertain.
