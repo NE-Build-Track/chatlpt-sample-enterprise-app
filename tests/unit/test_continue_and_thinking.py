@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from chatlpt.config import Settings
-from chatlpt.contracts import ChatTurn, Message, ModelInfo, NewMessage, NewUser, ReplyChunk, TokenUsage
+from chatlpt.contracts import ChatTurn, Message, NewMessage, NewUser, ReplyChunk, TokenUsage
 from chatlpt.errors import ChatUnavailable, InvalidRequest, NotFound
 from chatlpt.runtime import Application
 from chatlpt.services.history import chain_of, turns_from
@@ -77,22 +77,14 @@ async def test_a_model_that_does_not_think_is_never_asked_to(
 ) -> None:
     """Not by the conversation's level, and not by the nudge a tool offer gives a reply with thinking off."""
 
-    class Declared:
-        def model_from_discovery(self, app: str) -> ModelInfo | None:
-            return ModelInfo(app=app, model_id="qwen2.5-7b", max_model_len=16384, observed_at=clock.now())
-
-        def thinks(self, app: str) -> bool:
-            return False
-
     application = Application(
-        settings,
+        settings.model_copy(update={"chat_thinking": False}),
         store=store,
         backend=backend,
         clock=clock,
         hasher=PlainHasher(),
         prices=StaticPrices(),
         oauth={},
-        metadata=Declared(),
         image_backend=ScriptedImageBackend(),
     )
     user = await application.auth.signup(NewUser(email="n@example.com", password="correct horse"))

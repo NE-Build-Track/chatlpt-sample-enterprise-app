@@ -71,6 +71,8 @@ class Settings(Contract):
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: Decimal = Field(default=Decimal("0.7"), ge=0, le=2)
     max_output_tokens: int = Field(default=32_768, ge=1)  # answer + thinking; the network bills per second
+    # False for a chat model that cannot think: its runner may refuse to be asked (D35). Only this says so.
+    chat_thinking: bool = True
     default_thinking: Literal["off", "low", "medium", "high"] = "medium"  # per conversation (D24)
     thinking_budget_low: int = Field(default=1024, ge=1)  # chain-of-thought caps per level (vLLM/Qwen)
     thinking_budget_medium: int = Field(default=4096, ge=1)
@@ -85,9 +87,12 @@ class Settings(Contract):
 
     # images (D25): the assistant draws through a tool call; the app runs the image app and keeps the file
     image_app: str = "text-to-image"  # D37
-    # The format the image app speaks (D30): "openai" is a runner with the openai.images.v1 profile, such as
-    # the default app; "fal" is the fal FLUX app, comfystream/fal-flux-schnell.
+    # The format the image app speaks (D30): "openai" is OpenAI's image request, as the default app takes;
+    # "fal" is the fal FLUX app, comfystream/fal-flux-schnell.
     image_api: ImageApi = "openai"
+    # The model an "openai" request names (D45): the one the app's runner serves. The runner may refuse any
+    # other name after the request is paid.
+    image_model: str = Field(default="black-forest-labs/FLUX.2-klein-4B", min_length=1)
     tools_enabled: bool = True
     images_dir: str = "./.local/images"
     image_retention_days: int = Field(default=30, ge=1)

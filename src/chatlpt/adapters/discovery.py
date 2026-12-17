@@ -4,7 +4,7 @@ The engine builds its default ``DiscoverySource`` from ``LPB_DISCOVERY_URL``: li
 ``livepeer-discovery``, which collects the listed orchestrators' runners (builder-core D63; the signer
 only signs). This wraps that source: only our apps on approved orchestrators reach the engine (D8), and
 each runner's ``metadata`` is read as the model's own statement of its context window (D14), kept for
-``ContextService`` (``adapters/envelope.py`` reads the formats in use).
+``ContextService`` (``adapters/runner_metadata.py`` reads the formats in use).
 
 A runner is approved by the host of its ``url``, the host the engine calls. Since D63 the engine sets
 ``orchestrator_url`` only when the entry's ``address`` has the same origin as that URL, and otherwise
@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from livepeer_builder import Runner
 from livepeer_builder.protocols import DiscoverySource
 
-from chatlpt.adapters.envelope import RunnerEnvelope, read_envelope
+from chatlpt.adapters.runner_metadata import RunnerMetadata, read_metadata
 from chatlpt.contracts import UNKNOWN_MODEL, ModelInfo
 from chatlpt.protocols import Clock
 
@@ -52,7 +52,6 @@ class FilteredDiscovery:
         # nothing to compare against (chat is sold per token, so discovery cannot judge it).
         self._retail = retail or {}
         self._models: dict[str, ModelInfo] = {}
-        self._without_thinking: frozenset[str] = frozenset()
         self._warned: set[str] = set()
 
     async def fetch(self) -> tuple[Runner, ...]:
@@ -61,16 +60,14 @@ class FilteredDiscovery:
         ours = [runner for runner in await self._inner.fetch() if runner.app in self._apps]
         kept = [runner for runner in ours if self._host_ok(runner.url) and not _per_token(runner)]
         self._warn_dear(kept)
-        envelopes = [(runner.app, read_envelope(runner.metadata)) for runner in kept]
         advertised: dict[str, list[ModelInfo]] = {}
-        for app, envelope in envelopes:
-            info = self._model(app, envelope)
+        for runner in kept:
+            info = self._model(runner.app, read_metadata(runner.metadata))
             if info is not None:
-                advertised.setdefault(app, []).append(info)
+                advertised.setdefault(runner.app, []).append(info)
         # Orchestrators advertise different limits for the same app (19 October: 40960 vs 131072). The
         # engine may pick any of them, so the smallest window is the one every reply fits in.
         self._models = {app: min(infos, key=lambda m: m.max_model_len) for app, infos in advertised.items()}
-        self._without_thinking = frozenset(app for app, e in envelopes if e.reasoning_default == "off")
         if len(kept) < len(ours):
             _LOG.debug(
                 "discovery filtered", extra={"event": "discovery.filtered", "dropped": len(ours) - len(kept)}
@@ -79,9 +76,6 @@ class FilteredDiscovery:
 
     def model_from_discovery(self, app: str) -> ModelInfo | None:
         return self._models.get(app)
-
-    def thinks(self, app: str) -> bool:
-        return app not in self._without_thinking
 
     def _warn_dear(self, kept: list[Runner]) -> None:
         """A kept runner whose advertised fixed price is above what its app's work is sold for loses money
@@ -111,12 +105,12 @@ class FilteredDiscovery:
         host = urlparse(url).hostname
         return host is not None and host.lower() in self._hosts
 
-    def _model(self, app: str, envelope: RunnerEnvelope) -> ModelInfo | None:
-        if envelope.context_tokens is None:
+    def _model(self, app: str, said: RunnerMetadata) -> ModelInfo | None:
+        if said.context_tokens is None:
             return None
         return ModelInfo(
             app=app,
-            model_id=envelope.model_name or UNKNOWN_MODEL,
-            max_model_len=envelope.context_tokens,
+            model_id=said.model_name or UNKNOWN_MODEL,
+            max_model_len=said.context_tokens,
             observed_at=self._clock.now(),
         )

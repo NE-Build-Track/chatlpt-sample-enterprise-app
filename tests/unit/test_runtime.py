@@ -218,9 +218,6 @@ class Advertised:
             return None
         return ModelInfo(app=app, model_id=self.name, max_model_len=16384, observed_at=FixedClock().now())
 
-    def thinks(self, app: str) -> bool:
-        return True
-
 
 def price_check(source: Advertised | None) -> ChatPriceCheck:
     settings = Settings(pricing_file=str(ROOT / "config" / "pricing" / "qwen3.8-27b.json"))

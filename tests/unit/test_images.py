@@ -308,7 +308,7 @@ async def test_an_image_that_came_inside_the_answer_is_saved_without_a_fetch(
     image_backend: ScriptedImageBackend,
     image_files: MemoryImageFiles,
 ) -> None:
-    """The ``openai.images.v1`` profile returns the PNG in the answer: there is no URL to fetch."""
+    """OpenAI's image format returns the PNG in the answer: there is no URL to fetch."""
     app = app_with_images
     image_backend.inline = b"\x89PNG inline bytes"
     user = await app.auth.signup(NewUser(email="inline@example.com", password="correct horse"))

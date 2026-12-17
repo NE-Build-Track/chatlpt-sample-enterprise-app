@@ -193,6 +193,7 @@ class Application:
             ttl=timedelta(hours=settings.model_info_ttl_hours),
             override=settings.context_window_override,
             metadata=metadata,
+            thinking=settings.chat_thinking,
         )
         self.billing = BillingService(prices)
         retention = timedelta(days=settings.image_retention_days)
@@ -314,8 +315,11 @@ class Application:
             actors = EngineActors(
                 built_engine.payments, tenant_id=settings.tenant_id, allotment_usd=settings.user_allotment_usd
             )
-            image_class = EngineOpenAIImages if settings.image_api == "openai" else EngineImages
-            images = image_class(engine, actors, app=settings.image_app)
+            images = (
+                EngineOpenAIImages(engine, actors, app=settings.image_app, model=settings.image_model)
+                if settings.image_api == "openai"
+                else EngineImages(engine, actors, app=settings.image_app)
+            )
             # with tools off no picture is offered; one asked for before that is still collected
             picture_jobs = EnginePictureJobs(engine, actors, images)
             if settings.tools_enabled:

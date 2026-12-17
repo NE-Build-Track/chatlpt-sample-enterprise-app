@@ -215,7 +215,7 @@ class ChatService:
         effective_max = max(MIN_OUTPUT_TOKENS, min(params.max_output_tokens, window - prompt_estimate - 64))
         params = params.model_copy(update={"max_output_tokens": effective_max})
         tools: list[ToolSpec] = [GENERATE_IMAGE] if allow_tools and self._images.available else []
-        if not self._context.thinks(backend.app):
+        if not self._context.thinking:
             params = params.model_copy(update=NO_THINKING)
         elif tools and not params.include_reasoning:
             # the tool decision was unreliable with thinking off (evidence 2026-10-19): think a little

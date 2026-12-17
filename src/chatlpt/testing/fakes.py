@@ -223,7 +223,7 @@ class ScriptedImageBackend:
         self.available: tuple[bool, str | None] = (True, None)
         self.size: tuple[int, int] = (1024, 768)
         self.flagged = False
-        self.inline: bytes | None = None  # set it to answer with the image itself, as openai.images.v1 does
+        self.inline: bytes | None = None  # set it to answer with the image itself, as OpenAI's format does
 
     def ready(self) -> tuple[bool, str | None]:
         return self.available
