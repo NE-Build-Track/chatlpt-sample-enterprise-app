@@ -32,6 +32,7 @@ def test_approved_hosts_are_parsed_from_urls() -> None:
             "orch-eu-central.open-pool.com",
             "hky.eliteencoder.net",
             "ai1.eliteencoder.net",
+            "ai3.eliteencoder.net",
         }
     )
 
