@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 AMOUNT_USD="${1:-5}"
 ENV_FILE=.env
 [ -f "$ENV_FILE" ] || { echo "copy .env.example to .env first" >&2; exit 1; }
-# A value, not the example's trailing comment: the untouched line is "CHATLPT_TENANT_ID=   # ...".
+# A value, not the empty setting of the untouched example ("CHATLPT_TENANT_ID=").
 if grep -qE '^CHATLPT_TENANT_ID=[^[:space:]#]' "$ENV_FILE"; then
   echo "CHATLPT_TENANT_ID is already set in $ENV_FILE; refusing to create another grant" >&2
   exit 1
