@@ -122,8 +122,10 @@ claude mcp login chatlpt
 ## Health
 
 - `GET /healthz`: the process is up.
-- `GET /readyz`: the app database migrated, the engine started, discovery not stale, at least one
-  ready chat runner. Reports each check; degraded states are named, never hidden.
+- `GET /readyz`: 200 when the app database answers, else 503. It also reports chat (the engine started,
+  discovery not stale, at least one ready chat runner), images and, with voice on, voice, each with why it
+  is not ready. Those degrade the app without changing the status code: degraded states are named, never
+  hidden.
 
 ## Data
 
