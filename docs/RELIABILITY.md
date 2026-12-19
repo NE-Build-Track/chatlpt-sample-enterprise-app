@@ -209,5 +209,6 @@ other host that setting and more than the sum, 167. Work still running when that
 
 ## Per-worktree boot
 
-`make dev` picks a free port and a database path under the worktree, so agents can run one instance
-per change and drive it (DevTools or Playwright) without colliding.
+`make dev` derives a port from the worktree's folder name (3100 to 3899; `PORT=` overrides it) and puts the
+database under the worktree's `.local/`, so agents can run one instance per change and drive it (DevTools or
+Playwright) without colliding.
