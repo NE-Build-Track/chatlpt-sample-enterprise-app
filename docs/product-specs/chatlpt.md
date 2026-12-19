@@ -141,7 +141,7 @@ admin sees both, on the admin page (D42).**
 
 ## Phase 2 (not scheduled)
 
-- GitHub CI and the agent review loop.
+- The agent review loop. (GitHub CI runs since 17 December 2026, D13.)
 - Per-user token or dollar quotas.
 - File uploads, image input, image editing.
 - More models as orchestrators advertise them.

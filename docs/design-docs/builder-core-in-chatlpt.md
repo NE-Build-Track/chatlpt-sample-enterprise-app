@@ -2,7 +2,9 @@
 
 How ChatLPT uses livepeer-builder: the classes on each side of the boundary, and the flows that cross
 it. Every box and message is a real class, method, route or setting in this repository or in
-builder-core, so each diagram leads to the code. They are for the pinned `releases/m4` `c180610` (D2): payment per
+builder-core, so each diagram leads to the code. They were checked at `releases/m4` `c180610`; the pin is now
+`v0.4.0` (`898d4c6`, D2), whose public API (`livepeer_builder.api`) differs only in moving `events` to
+`ActorApi`, which ChatLPT does not use. They show payment per
 actor (D31), livepeer/node's discovery contract (builder-core D63), paid failover (D52, D55), the engine's own paid
 call (D53, D54), `JobCost.billable`, and the repeat rules (D57) and payment failure reasons (D58). The flows drawn are
 a reply, its picture and its cost. Voice calls, background pictures, MCP and company sign-in are told step by step in
@@ -62,8 +64,8 @@ flowchart LR
 | `health()`, `discovery.candidates` | Readiness: can a reply or an image run now? | `BufferedEngineChat.ready`, `EngineImages.ready` |
 | `JobFailed` and the `EngineError`s | Translated into ChatLPT's own errors at the adapter | `adapters/engine_failures.py` (`failure_from`) |
 
-**Not used:** `AdminApi` (provisioning, keys, grants, reconciliation), builder-core's REST service, and
-engine API keys. Payment is per actor (D31): each user's jobs are paid from their own allocation.
+**Not used:** the engine's other admin interfaces (`KeysApi`, `CostsAdminApi`, and `PaymentsAdminApi` beyond
+`allot`: keys, reconciliation, grants, top-ups), builder-core's REST service, and engine API keys. Payment is per actor (D31): each user's jobs are paid from their own allocation.
 
 ## Key classes
 

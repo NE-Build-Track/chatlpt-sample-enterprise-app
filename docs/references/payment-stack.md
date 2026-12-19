@@ -16,6 +16,10 @@ need the `unsafe@` prefix on a bind that is not loopback (`deploy/config/signer.
 requests every 5 seconds with no jobs running (measured on builder-core's dev stack), about 480,000 a
 day, and no setting changes it. Stop the stack when it is not in use, or size the RPC plan for it.
 
+builder-core has moved on since: at `v0.4.0`, the pin of D2, its dev stack builds node `7fafb26` (v1.0.13)
+and Batteries `3ce0471` (v0.0.3 and three commits), per its `docs/references/upstream-baseline.md`. This
+stack has not followed: moving its pins is a change to D9, which is the owner's.
+
 `livepeer-discovery` skips a runner with no `observed_at` and an orchestrator whose TLS certificate the
 system trust store rejects. On 2026-11-13 that left only `ai1.eliteencoder.net` of the five D8 hosts:
 `hky.eliteencoder.net`, the one host advertising `blueclaw/chat/qwen3.8-27b`, serves its runner without
@@ -32,7 +36,7 @@ reachable by the app on the compose network. Nothing is published to the host ex
 
 `keystore.json` and `keystore-password` (payer account, from `~/.livepeer/keys/cloud-spe-gateway`),
 `rpc-url` (Arbitrum One), plus what `deploy/init-secrets.py` generates: `clearinghouse.toml`
-(credentials), `engine-token`, `grant-desk-token`, `webhook-url`, `webhook-headers`,
+(credentials), `operator-token`, `engine-token`, `grant-desk-token`, `webhook-url`, `webhook-headers`,
 `kafka-username`, `kafka-password`.
 
 ## Grant bootstrap and per-user allotment (D31)
@@ -51,7 +55,8 @@ an allotment beyond what the grant has left is refused, and that user cannot pay
 Changing `CHATLPT_USER_ALLOTMENT_USD` applies to people who have not paid for anything yet: everyone else
 keeps the allocation they were given, and needs a top-up to get more (T10).
 
-The app reads `CHATLPT_TENANT_ID`, `LPB_SIGNER_URL=http://clearinghouse:8937`,
+The app reads `CHATLPT_TENANT_ID`, `LPB_DISCOVERY_URL=http://discovery:8939/discovery` (set in
+`deploy/compose.yaml`), `LPB_SIGNER_URL=http://clearinghouse:8937`,
 `LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN` (the engine credential, which may
 create and fund allocations and keys), `LPB_SECRET_KEY` and
 `LPB_DATABASE_URL=sqlite+aiosqlite:////data/livepeer-builder.db`. `LPB_ALLOCATION_MODE`,

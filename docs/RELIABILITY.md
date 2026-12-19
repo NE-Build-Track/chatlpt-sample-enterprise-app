@@ -140,7 +140,7 @@ Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrat
 
 ### Upgrading the engine
 
-Before moving the builder-core pin across engine migrations (to `releases/m4`: `0007` to `0022`), with
+Before moving the builder-core pin across engine migrations (`v0.4.0` migrates up to `0027`), with
 the app stopped:
 
 1. `lpb backup /data/livepeer-builder.pre-<rev>.db` and copy `chatlpt.db` beside it.
@@ -151,7 +151,7 @@ the app stopped:
 
 Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev database at `0006` with 47
 jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
-The pin's migration head is still `0022`.
+The pin's migration head is `0027` since `v0.4.0` (2026-12-19); no rehearsal of `0022` to `0027` is recorded here.
 
 ### Background pictures and restarts
 

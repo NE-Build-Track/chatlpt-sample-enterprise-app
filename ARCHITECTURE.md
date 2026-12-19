@@ -103,7 +103,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
   `metadata` (the model's name and context limit, read by `adapters/runner_metadata.py`) for the context window.
 - A voice call is one engine session (`sessions.open/forward/connect/close`, builder-core ISS-27, D32),
   wrapped by `adapters/engine_voice.py` behind the `VoiceBackend` port; no other engine call carries it.
-- A reply is `jobs.stream` (D2, plan-06): SSE bytes as the runner produces them. Before 19 October it
+- A reply is `jobs.streaming.stream` (D2, plan-06): SSE bytes as the runner produces them. Before 19 October it
   was `jobs.run` in immediate mode (one buffered body); only `adapters/engine.py` changed.
 
 ## A reply, end to end
@@ -118,7 +118,7 @@ Each third-party package is confined to one module (enforced by `tests/structure
 5. On completion the assistant message is stored with the job id, token counts and the retail cost
    computed from the price table, in one step that a shutdown does not cut. A failed reply keeps its job id and
    its tokens too, and is not charged. `services/reply_tasks.py` owns the replies' tasks: a stop gives them
-   10 s, then ends the rest `uncertain` with what is known of them. The engine is
+   60 s, then 2 s more to end the rest `uncertain` with what is known of them. The engine is
    told the token counts through `report_usage`.
 6. Network cost is never stored, and never sent to a user. `services/network.py` reads it from the engine:
    `costs.summary` per user for the admin page and an admin's `chatlpt_usage`, and `costs.for_job` for each reply
