@@ -9,6 +9,7 @@ Approval is by host. A runner priced per token is never used, on any host (D33).
 | `https://orch-eu-central.open-pool.com:443` | **yes, since 2026-12-15: `blueclaw/chat/qwen3.8-27b` (262144 tokens of context) at $0.0000138889 per second** (D40) | trusted on 2026-12-15 (self-signed before) |
 | `https://hky.eliteencoder.net:8936` | **yes: carries chat since the SDK pin `76a1a1c` enforced TLS (22 October)** | trusted |
 | `https://ai1.eliteencoder.net:8936` | **yes, since 2026-12-15: `chat` (Qwen2.5-7B, 16384 tokens of context) at a fixed $0.00012 per reply.** Added 2026-10-19 for model-driven images | trusted |
+| `https://ai3.eliteencoder.net:8936` | no. Added 2026-12-19 for `text-to-image`, which only it offered that day | trusted (Let's Encrypt, 2026-12-19) |
 
 livepeer/node's `livepeer-discovery` collects them (`Nodes` in `deploy/config/discovery.toml`,
 builder-core D63) and the app's discovery wrapper refuses any runner whose URL's host is not on
@@ -56,3 +57,10 @@ was the reason is only in its own configuration.
 At 23:07 UTC it quoted the same payer again. Of three pictures then asked for, the first was refused with 400 `Unsupported or
 invalid input` and drawn at the second ask (T13), in 33 seconds. The other two, at 23:13 and 23:15, ended after 10 to 13 seconds with
 502 `Model execution failed`: paid for, not asked again, not charged to the user, and shown as uncertain.
+
+**2026-12-19**, `ai1` no longer offered `text-to-image`. The only runner of it was on `ai3.eliteencoder.net:8936`
+(`eliteprd3-4090a-flux-image`, an RTX 4090, the same model), so `ai3` is approved for pictures (D8). Its certificate
+verifies with the system trust store. Through builder-core's paid dev stack, three requests in the app's shape (the
+model named, `512x512`) were each paid, and answered 502 `Model execution failed` after 14.7 to 14.8 seconds: no
+picture was drawn. Two earlier requests that left out `model` were answered 400 `Unsupported or invalid input` at
+once; whether for the missing model or as a refused first request (T13) is not known.

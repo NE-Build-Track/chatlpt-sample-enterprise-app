@@ -62,7 +62,7 @@ class Settings(Contract):
     approved_orchestrators: str = (
         "https://orch-us-central.xodeapp.xyz:18935,https://us-central-metrics.speedybird.xyz:28935,"
         "https://orch-eu-central.open-pool.com:443,https://hky.eliteencoder.net:8936,"
-        "https://ai1.eliteencoder.net:8936"
+        "https://ai1.eliteencoder.net:8936,https://ai3.eliteencoder.net:8936"
     )
     # D31: ChatLPT's tenant at the embedded engine, which is its grant's id (builder-core D83), and what each
     # user is allotted from that grant before their first paid call. Without a tenant the app cannot pay.
