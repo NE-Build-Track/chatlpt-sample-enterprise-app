@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -528,7 +528,7 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.18" },
     { name = "itsdangerous", specifier = ">=2.2" },
     { name = "joserfc", specifier = ">=1.8" },
-    { name = "livepeer-builder", extras = ["mcp"], git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa" },
+    { name = "livepeer-builder", extras = ["mcp"], git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=898d4c6b5be8ca644cbd3033fca2b8350f1a5e1a" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.7" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
     { name = "uvicorn", specifier = ">=0.30" },
@@ -1258,8 +1258,8 @@ wheels = [
 
 [[package]]
 name = "livepeer-builder"
-version = "0.3.0rc3"
-source = { git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa#c180610f8ca7d3bfbe6ff21b97c874b8e767dcfa" }
+version = "0.4.0"
+source = { git = "https://github.com/NE-Build-Track/livepeer-builder-core.git?rev=898d4c6b5be8ca644cbd3033fca2b8350f1a5e1a#898d4c6b5be8ca644cbd3033fca2b8350f1a5e1a" }
 dependencies = [
     { name = "aiohttp" },
     { name = "aiosqlite" },
