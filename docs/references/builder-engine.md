@@ -1,7 +1,10 @@
 # livepeer-builder (embedded)
 
-Pinned to **`releases/m4`** of `NE-Build-Track/livepeer-builder-core` at commit `c180610` (2026-12-14,
-builder-core #116). What it changes for ChatLPT: every job says what its failure is about and what is safe
+Pinned to **`v0.4.0`** of `NE-Build-Track/livepeer-builder-core`, `releases/m4` at commit `898d4c6`
+(2026-12-19). That release finds a job's charges by the payment's own id (builder-core ISS-49, D88): its
+database migrates to 0027 at the first start, and a job's cost is read 5 seconds after the job ends, again 5 and
+30 minutes later while it is open, and every hour, where it was every 30 seconds. ChatLPT's code did not have to
+change for it. What the pin before it, `c180610` (2026-12-14, builder-core #116), changed for ChatLPT: every job says what its failure is about and what is safe
 next (`Job.category`, `Job.recovery`; ISS-28, D71), which the adapters read; the SDK installs from PyPI
 (`livepeer-gateway>=1.1.0`); `per_actor` is the only payment mode (builder-core D82), so each user is allotted an
 allocation from the tenant's grant (D31); the tenant is named by its grant's id and `ActorContext` carries
@@ -58,7 +61,7 @@ lifecycle fixes, D34–D39), `973ac57`
 | Model limits | the same, `method="GET"`, `path="/v1/models"` | Billed per second (tiny); cached (D14) |
 | Token usage | `engine.jobs.report_usage(actor, job_id, {"prompt_tokens": n, ...})` | Once per job, owner only, succeeded jobs only |
 | Network cost of a job | `engine.costs.for_job(actor, job_id)`, for each reply of the last hour, every five minutes (D29, D41) | `pending` while the job runs and until Batteries reports, never `none` for a paid job; then `delivered`, `failed_after_payment`, `uncertain`; `none` = the job ended and nothing was paid ($0). A delivered reply shows `billable` (the delivered attempt) and, as `failed`, what the attempts it failed over from cost. Only the log sees it: no page shows one job's network cost (D42) |
-| A user's network totals | `engine.costs.summary(actor, start, end)` | By class; `jobs_pending` beside the totals. Running and just-finished jobs count as `pending` straight away; a finished job's cost settles within one engine cost-sync cycle (30 s) |
+| A user's network totals | `engine.costs.summary(actor, start, end)` | By class; `jobs_pending` beside the totals. Running and just-finished jobs count as `pending` straight away; a finished job's cost settles at the engine's read of usage 5 seconds after it ended, or at a later one if the charge was not in yet (5 and 30 minutes, then hourly) |
 | Allowance | `engine.payments.allowance(actor)` | The user's own allocation's granted/spent/available |
 | A voice call (plan 09, D32) | `engine.sessions.open(actor, SessionRequest(app="live/voice-agent", operation_ref="chatlpt-voice-<call>", max_duration_s, idle_timeout_s, keepalive_path="/healthz", relay="verbatim"))`, then `sessions.forward(actor, id, POST /session)` for the runner's ephemeral secret, `sessions.connect(actor, id, GET /realtime, subprotocols=["realtime", "openai-insecure-api-key.<secret>"])`, and `sessions.close(actor, id)` | `adapters/engine_voice.py`. The engine reserves, funds, renews and keeps the runner alive; the runner's address never leaves it. A repeated `operation_ref` with the same request returns the same session, with another request `OperationConflict`. `sessions.open` needs `jobs.run`; the session's id is its job's (mode `session`), so `costs.for_job` prices it. Endings: `closed`, `idle`, `max_duration`, `released`, `funding_stopped`, `engine_stopped`, `interrupted`, `open_failed` |
 
