@@ -64,3 +64,7 @@ verifies with the system trust store. Through builder-core's paid dev stack, thr
 model named, `512x512`) were each paid, and answered 502 `Model execution failed` after 14.7 to 14.8 seconds: no
 picture was drawn. Two earlier requests that left out `model` were answered 400 `Unsupported or invalid input` at
 once; whether for the missing model or as a refused first request (T13) is not known.
+
+Later on **2026-12-19** a new build of `ai3`'s runner was deployed, and it drew at the first ask: builder-core's
+matrix at 20:46 UTC, and the eight first requests T13 records. On **2026-12-20** it drew both of ChatLPT's pictures
+at their first ask, in about 1.5 seconds ([the rerun](evidence/2026-12-20-live-rerun.md)).
