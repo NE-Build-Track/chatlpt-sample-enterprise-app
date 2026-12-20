@@ -5,20 +5,18 @@ components themselves), all built from upstream `livepeer/*`:
 
 | Service | Source | Pin |
 | --- | --- | --- |
-| `clearinghouse` | `livepeer/clearinghouse-batteries`, `examples/compose/Dockerfile` | `03bc9fb5e15b073e68986ec0261e68d7ecd9598b` (v0.0.3; was `ca09e47`) |
-| `signer` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-signer` | `eee09c41f46d64a34bfd9ed3c9cb649536490f13` (v1.0.7; was `406b248`, v1.0.2) |
-| `discovery` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-discovery`, static mode, list in `deploy/config/discovery.toml` | `eee09c41f46d64a34bfd9ed3c9cb649536490f13` (v1.0.7, the same image as the signer; was `f45d83f`) |
+| `clearinghouse` | `livepeer/clearinghouse-batteries`, `examples/compose/Dockerfile` | `3ce0471c638571129558f1a4a645a395c32093d2` (v0.0.3 and three commits; was `03bc9fb`, v0.0.3, and `ca09e47` before it) |
+| `signer` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-signer` | `7fafb26d98e8d767645896ca5b585e8b33e89ee7` (v1.0.13; was `eee09c4`, v1.0.7, and `406b248`, v1.0.2, before it) |
+| `discovery` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-discovery`, static mode, list in `deploy/config/discovery.toml` | `7fafb26d98e8d767645896ca5b585e8b33e89ee7` (v1.0.13, the same image as the signer; was `eee09c4`, and `f45d83f` before it) |
 
-Since 18 November 2026 the signer and discovery run one node image, v1.0.7, and Batteries is v0.0.3: the
-versions builder-core's dev stack is being moved to (D9: same pins as builder-core's dev stack). Both
-need the `unsafe@` prefix on a bind that is not loopback (`deploy/config/signer.toml`,
-`clearinghouse.toml`). The v1.0.7 signer keeps its chain view fresh in the background: about 28 RPC
-requests every 5 seconds with no jobs running (measured on builder-core's dev stack), about 480,000 a
-day, and no setting changes it. Stop the stack when it is not in use, or size the RPC plan for it.
-
-builder-core has moved on since: at `v0.4.0`, the pin of D2, its dev stack builds node `7fafb26` (v1.0.13)
-and Batteries `3ce0471` (v0.0.3 and three commits), per its `docs/references/upstream-baseline.md`. This
-stack has not followed: moving its pins is a change to D9, which is the owner's.
+Since 19 December 2026 the signer and discovery run one node image, v1.0.13 (`7fafb26`), and Batteries is
+`3ce0471` (v0.0.3 and three commits): builder-core `v0.4.0`'s dev-stack pins, the pin of D2 (D9: the same
+pins as builder-core's dev stack). From 18 November they were v1.0.7 and `03bc9fb`. The configuration
+files did not change with them. Both need the `unsafe@` prefix on a bind that is not loopback
+(`deploy/config/signer.toml`, `clearinghouse.toml`). v1.0.13 has livepeer/node#120, which cut the signer's
+background chain reads: v1.0.7 made about 28 RPC requests every 5 seconds with no jobs running, and
+builder-core's `docs/references/node-signer.md` gives the figures since. Stop the stack when it is not in
+use all the same.
 
 `livepeer-discovery` skips a runner with no `observed_at` and an orchestrator whose TLS certificate the
 system trust store rejects. On 2026-11-13 that left only `ai1.eliteencoder.net` of the five D8 hosts:
