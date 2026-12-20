@@ -46,6 +46,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy                               # strict
 uv run python scripts/check_docs.py       # links, anchors, indexes, exec-plan shape
 uv run chatlpt gen-docs                   # regenerate docs/generated after schema/API changes
+uv run chatlpt gen-docs --check           # fails when docs/generated is stale (CI runs it)
 (cd web && pnpm install && pnpm lint && pnpm typecheck && pnpm test && pnpm build)
 uv run chatlpt serve                      # http://localhost:3050 (serves web/dist when built)
 scripts/build-images.sh                   # clearinghouse, node signer, chatlpt images

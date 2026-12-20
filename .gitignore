@@ -27,7 +27,7 @@ web/dist/
 .env.*
 !.env.example
 
-# Secrets and pinned certificates (deploy/README.md)
+# Secrets and pinned certificates (docs/references/payment-stack.md, docs/SECURITY.md)
 deploy/secrets/
 deploy/config/pinned-certs/
 

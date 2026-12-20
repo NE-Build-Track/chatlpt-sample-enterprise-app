@@ -7,8 +7,8 @@ Approval is by host. A runner priced per token is never used, on any host (D33).
 | `https://orch-us-central.xodeapp.xyz:18935` | yes (2026-10-14; before the SDK enforced TLS) | self-signed: left out by discovery |
 | `https://us-central-metrics.speedybird.xyz:28935` | yes (2026-10-14, 2026-10-19; before the SDK enforced TLS) | self-signed: left out by discovery |
 | `https://orch-eu-central.open-pool.com:443` | **yes, since 2026-12-15: `blueclaw/chat/qwen3.8-27b` (262144 tokens of context) at $0.0000138889 per second** (D40) | trusted on 2026-12-15 (self-signed before) |
-| `https://hky.eliteencoder.net:8936` | **yes: carries chat since the SDK pin `76a1a1c` enforced TLS (22 October)** | trusted |
-| `https://ai1.eliteencoder.net:8936` | **yes, since 2026-12-15: `chat` (Qwen2.5-7B, 16384 tokens of context) at a fixed $0.00012 per reply.** Added 2026-10-19 for model-driven images | trusted |
+| `https://hky.eliteencoder.net:8936` | **yes: carried chat from the SDK pin `76a1a1c`, which enforced TLS (22 October)**; on 2026-12-15 it offered only `blueclaw/chat/qwen4-35b-a3b`, priced per token, which is never used (D33) | trusted |
+| `https://ai1.eliteencoder.net:8936` | **yes, on 2026-12-15: `chat` (Qwen2.5-7B, 16384 tokens of context) at a fixed $0.00012 per reply**, whose server was stopped by accident the same day (D40). Added 2026-10-19 for model-driven images; it no longer offered `text-to-image` on 2026-12-19. The host of `live/voice-agent` in the voice evidence (8 and 14 December) | trusted |
 | `https://ai3.eliteencoder.net:8936` | no. Added 2026-12-19 for `text-to-image`, which only it offered that day | trusted (Let's Encrypt, 2026-12-19) |
 
 livepeer/node's `livepeer-discovery` collects them (`Nodes` in `deploy/config/discovery.toml`,

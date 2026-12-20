@@ -8,7 +8,7 @@
 [![shadcn/ui](https://img.shields.io/badge/components-shadcn%2Fui-000000)](https://ui.shadcn.com/)
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](web/tsconfig.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml)
-[![livepeer-builder releases/m4](https://img.shields.io/badge/livepeer--builder-v0.4.0%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
+[![livepeer-builder v0.4.0](https://img.shields.io/badge/livepeer--builder-v0.4.0%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
 [![Model](https://img.shields.io/badge/model-Qwen3.8--27B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
 [![Status](https://img.shields.io/badge/status-alpha%20%C2%B7%20streaming%20%2B%20images%20live-orange)](docs/PLANS.md)
 [![Agent-first](https://img.shields.io/badge/built-agent--first-8A2BE2)](docs/references/harness-engineering.md)
@@ -80,7 +80,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Assumption | Decision |
 | --- | --- |
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
-| builder-core is pinned to `releases/m4` at `c180610` (persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
+| builder-core is pinned by commit to `v0.4.0`, `releases/m4` at `898d4c6` (costs found by payment id; persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |
@@ -136,14 +136,15 @@ uv sync --all-extras                 # backend
 scripts/build-images.sh              # clearinghouse, node signer, chatlpt images (never pushes)
 ```
 
-Checks:
+Checks (the ones `.github/workflows/ci.yml` runs, D13):
 
 ```sh
-uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run python scripts/check_docs.py
-(cd web && pnpm typecheck && pnpm test)
+uv run chatlpt gen-docs --check
+uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py
+(cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build)
 ```
 
 ## Run locally
@@ -195,31 +196,37 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 
 | Variable | Purpose |
 | --- | --- |
-| `CHATLPT_DATABASE_URL` | SQLite URL for the app database |
+| `CHATLPT_DATABASE_URL`, `CHATLPT_AUTO_MIGRATE` | SQLite URL for the app database; apply its migrations at start (default on; else `chatlpt migrate`) |
 | `CHATLPT_PUBLIC_BASE_URL`, `CHATLPT_HTTP_HOST`, `CHATLPT_HTTP_PORT` | Where the app is reached (OAuth callbacks need the base URL) |
-| `CHATLPT_SESSION_SECRET`, `CHATLPT_SESSION_TTL_HOURS` | Signs session cookies; how long a sign-in lasts (two weeks) |
+| `CHATLPT_STATIC_DIR` | The built UI it serves (`web/dist`) |
+| `CHATLPT_SESSION_SECRET`, `CHATLPT_SESSION_TTL_HOURS`, `CHATLPT_SECURE_COOKIES` | Signs session cookies (required to serve); how long a sign-in lasts (two weeks); `true` behind TLS |
 | `CHATLPT_SIGN_IN` | Who signs in: `local` (default: email and password, Google, GitHub), `company` (the company's issuer alone) or `both` ([guide](docs/guides/enterprise-sign-in.md)) |
 | `CHATLPT_ALLOW_SIGNUP` | Open signup (default on; close it for a public deployment) |
 | `CHATLPT_TRUST_FORWARDED_FOR`, `CHATLPT_TRUSTED_PROXY_HOPS` | Rate-limit by `X-Forwarded-For` behind a proxy, and how many proxies of yours add to it ([RELIABILITY](docs/RELIABILITY.md#behind-a-proxy)) |
 | `CHATLPT_GOOGLE_CLIENT_ID/SECRET`, `CHATLPT_GITHUB_CLIENT_ID/SECRET` | Enable each sign-in button |
-| `CHATLPT_SYSTEM_PROMPT`, `CHATLPT_TEMPERATURE`, `CHATLPT_MAX_OUTPUT_TOKENS` | Model defaults; the output limit covers answer plus thinking |
+| `CHATLPT_CHAT_APP` | The chat app on the network (`blueclaw/chat/qwen3.8-27b`, D40) |
+| `CHATLPT_APPROVED_ORCHESTRATORS` | The orchestrators whose runners are offered to the engine, comma-separated (D8); compose's discovery lists the same ones in `deploy/config/discovery.toml` |
+| `CHATLPT_SYSTEM_PROMPT`, `CHATLPT_TEMPERATURE`, `CHATLPT_MAX_OUTPUT_TOKENS` | Model defaults (an empty prompt keeps the built-in one); the output limit covers answer plus thinking |
 | `CHATLPT_CHAT_THINKING` | `true` (default). Set `false` for a chat model that cannot think: the thinking menu goes and no reply asks for it (D35) |
 | `CHATLPT_DEFAULT_THINKING`, `CHATLPT_THINKING_BUDGET_LOW/MEDIUM/HIGH` | The per-conversation thinking level and its chain-of-thought caps |
-| `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGE_MODEL`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`fal`, or `openai` for OpenAI's image request, D30), the model that request names (D45), where files live, how long, and the vendor's price table |
+| `CHATLPT_TOOLS_ENABLED`, `CHATLPT_IMAGE_APP`, `CHATLPT_IMAGE_API`, `CHATLPT_IMAGE_MODEL`, `CHATLPT_IMAGES_DIR`, `CHATLPT_IMAGE_RETENTION_DAYS`, `CHATLPT_IMAGE_PRICING_FILE` | Model-driven images: the tool, the runner app, the format it speaks (`openai`, the default, for OpenAI's image request, D30; or `fal`), the model that request names (D45), where files live, how long, and the vendor's price table |
 | `CHATLPT_REPLY_TIMEOUT_S`, `CHATLPT_REPLY_IDLE_TIMEOUT_S` | The longest a reply may take, and the longest silence inside one |
 | `CHATLPT_HISTORY_TURN_LIMIT`, `CHATLPT_MODEL_INFO_TTL_HOURS`, `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | How many earlier turns are sent at most; how long a cached context window is used when discovery is silent; a last-resort override of it |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
 | `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
 | `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps). The client is also the one company sign-in uses |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
-| `LPB_*` | The embedded engine: signer, Batteries, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
+| `CHATLPT_LOG_JSON` | One JSON object per log line (default on) |
+| `LPB_*` | The embedded engine: signer, Batteries, discovery, secret store, database. See [payment-stack](docs/references/payment-stack.md) |
+| `IMAGE_REGISTRY`, `CHATLPT_PORT`, `KEYCLOAK_PORT`, `DEMO_PASSWORD` | Compose's alone, never read by the app: the prefix of the image names, the loopback port the app is published on (3050; change `CHATLPT_PUBLIC_BASE_URL` with it), and the local Keycloak's port (8190) and test users' password |
 
 ## Streaming
 
-Replies stream token by token through the engine's `jobs.stream` (builder-core `v0.2.0` onward)
+Replies stream token by token through the engine's `jobs.streaming.stream` (builder-core `v0.2.0` onward)
 (the generic design is in
 [docs/design-docs/streaming-through-the-engine.md](docs/design-docs/streaming-through-the-engine.md)).
-The buffered adapter remains for an engine without `jobs.stream`; it still needs an engine that accepts
+The buffered adapter (`jobs.run`) remains for a transport that cannot stream, where `jobs.streaming` is
+`None`; it still needs an engine that accepts
 `idle_timeout_s` (the pinned commit onward), so it is not a fallback to `v0.1.0`.
 
 ## Working in this repository

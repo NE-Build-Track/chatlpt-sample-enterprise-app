@@ -122,8 +122,10 @@ claude mcp login chatlpt
 ## Health
 
 - `GET /healthz`: the process is up.
-- `GET /readyz`: the app database migrated, the engine started, discovery not stale, at least one
-  ready chat runner. Reports each check; degraded states are named, never hidden.
+- `GET /readyz`: 200 when the app database answers, else 503. It also reports chat (the engine started,
+  discovery not stale, at least one ready chat runner), images and, with voice on, voice, each with why it
+  is not ready. Those degrade the app without changing the status code: degraded states are named, never
+  hidden.
 
 ## Data
 
@@ -140,7 +142,7 @@ Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrat
 
 ### Upgrading the engine
 
-Before moving the builder-core pin across engine migrations (to `releases/m4`: `0007` to `0022`), with
+Before moving the builder-core pin across engine migrations (`v0.4.0` migrates up to `0027`), with
 the app stopped:
 
 1. `lpb backup /data/livepeer-builder.pre-<rev>.db` and copy `chatlpt.db` beside it.
@@ -151,7 +153,7 @@ the app stopped:
 
 Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev database at `0006` with 47
 jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
-The pin's migration head is still `0022`.
+The pin's migration head is `0027` since `v0.4.0` (2026-12-19); no rehearsal of `0022` to `0027` is recorded here.
 
 ### Background pictures and restarts
 
@@ -209,5 +211,6 @@ other host that setting and more than the sum, 167. Work still running when that
 
 ## Per-worktree boot
 
-`make dev` picks a free port and a database path under the worktree, so agents can run one instance
-per change and drive it (DevTools or Playwright) without colliding.
+`make dev` derives a port from the worktree's folder name (3100 to 3899; `PORT=` overrides it) and puts the
+database under the worktree's `.local/`, so agents can run one instance per change and drive it (DevTools or
+Playwright) without colliding.

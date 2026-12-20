@@ -17,7 +17,8 @@ FastAPI as static files with SPA fallback.
 - State: React Query for server state; no global store.
 - Tests: Vitest for modules; `web/e2e/draw-smoke.mjs` drives the deployed app in headless Chromium with a saved
   session (`pnpm e2e:draw <base-url> <storage-state.json> "<prompt>"`), prints the page text, rendered images and
-  console errors, and spends one image. Playwright is a dev dependency; `pnpm dlx playwright install chromium` once.
+  console errors, and spends one image. Playwright is a dev dependency; `pnpm exec playwright install chromium` once, which fetches the browser that
+  pinned version drives.
 
 ## Look and feel
 

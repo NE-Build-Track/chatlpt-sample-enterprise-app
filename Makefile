@@ -34,6 +34,7 @@ images:
 WORKTREE := $(notdir $(CURDIR))
 PORT ?= $(shell python3 -c 'import zlib; print(3100 + zlib.crc32(b"$(WORKTREE)") % 800)')
 dev: web-build
+	mkdir -p .local  # SQLite does not create the database's folder, and a new worktree has none
 	CHATLPT_HTTP_PORT=$(PORT) CHATLPT_DATABASE_URL=sqlite+aiosqlite:///./.local/$(WORKTREE).db \
 	CHATLPT_PUBLIC_BASE_URL=http://localhost:$(PORT) CHATLPT_SESSION_SECRET=$${CHATLPT_SESSION_SECRET:-dev-only-not-secret-$(WORKTREE)} \
 	uv run chatlpt serve
