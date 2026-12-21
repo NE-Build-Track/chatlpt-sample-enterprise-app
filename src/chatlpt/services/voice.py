@@ -69,7 +69,6 @@ CLOSE_NOT_WAITING = 4009
 @dataclass(frozen=True)
 class VoicePolicy:
     enabled: bool  # the operator's flag
-    users: frozenset[str]  # lowercase emails allowed to call; empty allows everyone
     voice: str
     max_call_s: int
     daily_seconds: int
@@ -106,18 +105,15 @@ class VoiceService:
         self._user_locks: dict[UUID, asyncio.Lock] = {}
         self._call_locks: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()  # kept while used
 
-    # who may call, and whether a call can start now
-    def allowed(self, user: User) -> bool:
-        return self._policy.enabled and (not self._policy.users or user.email.lower() in self._policy.users)
-
+    # whether a call can start now
     def ready(self) -> tuple[bool, str | None]:
         if self._backend is None:
             return False, "voice is not configured"
         return self._backend.ready()
 
     async def availability(self, user: User) -> VoiceAvailability:
-        if not self.allowed(user):
-            return VoiceAvailability(enabled=False, available=False, reason="voice is not enabled for you")
+        if not self._policy.enabled:
+            return VoiceAvailability(enabled=False, available=False, reason="voice is not enabled")
         ready, reason = self.ready()
         left = await self._seconds_left(user)
         if ready and left < MIN_CALL_S:
@@ -134,8 +130,8 @@ class VoiceService:
 
     # 1. start
     async def start(self, user: User, conversation_id: UUID) -> VoiceStarted:
-        if not self.allowed(user):
-            raise AccessDenied("voice is not enabled for you")
+        if not self._policy.enabled:
+            raise AccessDenied("voice is not enabled")
         conversation = await self._conversations.get(user, conversation_id)
         async with self._user_locks.setdefault(user.id, asyncio.Lock()):
             for open_call in await self._calls.active_calls(user.id):

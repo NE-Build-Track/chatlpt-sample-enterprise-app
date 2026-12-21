@@ -82,7 +82,7 @@ class VoicePriceTable(Contract):
 class VoiceAvailability(Contract):
     """What the composer needs to offer **Start voice chat**."""
 
-    enabled: bool  # the operator's flag, and this user is on the rollout list
+    enabled: bool  # the operator's flag
     available: bool  # enabled, and a runner offers the voice app now
     reason: str | None = None
     voice: str | None = None

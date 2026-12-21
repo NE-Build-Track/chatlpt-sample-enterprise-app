@@ -232,7 +232,6 @@ class Application:
             clock,
             policy=VoicePolicy(
                 enabled=settings.voice_enabled,
-                users=settings.voice_user_emails,
                 voice=settings.voice_name,
                 max_call_s=settings.voice_max_call_s,
                 daily_seconds=settings.voice_daily_seconds,
