@@ -99,8 +99,7 @@ class Settings(Contract):
     image_pricing_file: str = "config/pricing/flux-2-klein-4b.json"
 
     # voice (plan 09, D32): a spoken call with the network's persistent voice runner, relayed by ChatLPT
-    voice_enabled: bool = False  # the operator's flag; off until a funded account is chosen for rollout
-    voice_users: str = ""  # comma-separated emails allowed to call; empty allows every signed-in user
+    voice_enabled: bool = False  # the operator's flag, for every signed-in user
     voice_app: str = "live/voice-agent"
     voice_name: str = Field(default="alloy", min_length=1, max_length=64)  # the runner's default
     voice_max_call_s: int = Field(default=120, ge=15, le=1800)  # one call's wall-clock cap
@@ -127,10 +126,6 @@ class Settings(Contract):
 
         hosts = (urlparse(u.strip()).hostname for u in self.approved_orchestrators.split(",") if u.strip())
         return frozenset(h.lower() for h in hosts if h)
-
-    @property
-    def voice_user_emails(self) -> frozenset[str]:
-        return frozenset(e.strip().lower() for e in self.voice_users.split(",") if e.strip())
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":

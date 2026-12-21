@@ -213,7 +213,7 @@ Everything is an environment variable; `deploy/.env.example` lists each with its
 | `CHATLPT_REPLY_TIMEOUT_S`, `CHATLPT_REPLY_IDLE_TIMEOUT_S` | The longest a reply may take, and the longest silence inside one |
 | `CHATLPT_HISTORY_TURN_LIMIT`, `CHATLPT_MODEL_INFO_TTL_HOURS`, `CHATLPT_CONTEXT_WINDOW_OVERRIDE` | How many earlier turns are sent at most; how long a cached context window is used when discovery is silent; a last-resort override of it |
 | `CHATLPT_PRICING_FILE` | The retail price table (`config/pricing/qwen3.8-27b.json`) |
-| `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_USERS`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag and the accounts it is rolled out to, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
+| `CHATLPT_VOICE_ENABLED`, `CHATLPT_VOICE_APP`, `CHATLPT_VOICE_NAME`, `CHATLPT_VOICE_MAX_CALL_S`, `CHATLPT_VOICE_DAILY_SECONDS`, `CHATLPT_VOICE_PRICING_FILE` | Voice chat (D32): the operator's flag, for every signed-in user, the runner app and voice, a call's cap, each user's daily voice time, and the dated retail rate |
 | `CHATLPT_MCP_ENABLED`, `CHATLPT_ISSUER_CLIENT_ID/SECRET` | ChatLPT from MCP apps (D39), with the `LPB_JWT_*` and `LPB_MCP_*` settings in [RELIABILITY](docs/RELIABILITY.md#use-from-mcp-apps). The client is also the one company sign-in uses |
 | `CHATLPT_TENANT_ID`, `CHATLPT_USER_ALLOTMENT_USD` | ChatLPT's tenant (its grant's id) and what each user is allotted from it before their first paid call (D31) |
 | `CHATLPT_LOG_JSON` | One JSON object per log line (default on) |

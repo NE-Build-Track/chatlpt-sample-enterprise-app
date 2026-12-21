@@ -71,7 +71,7 @@ coding agents.
   sides' transcripts become the conversation's messages, marked spoken, and the voice continues the
   typed conversation. Asking for a picture runs the same image tool. A call is capped
   (`CHATLPT_VOICE_MAX_CALL_S`) and each user has a daily voice time; the price per minute and its date
-  are shown before a call. Hidden unless the operator enabled voice for the account.
+  are shown before a call. Hidden unless the operator enabled voice.
 
 ### Usage and cost
 

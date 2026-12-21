@@ -53,7 +53,7 @@ Extend the existing wholesale and retail books for voice. Reconcile network fees
 - A browser test with deterministic microphone audio opens one conversation, completes two turns, plays nonempty audio, interrupts mid-reply, then hangs up. Reload shows the same bubbles exactly once. A human listening check confirms the selected voice, intelligibility and clean interruption.
 - Spoken and typed image prompts each produce an actual decodable image inline. Duplicate tool events produce one image job. Existing text streaming and image regression tests pass with voice enabled and disabled.
 - A capped live run against the discovered persistent offering lasts through a renewal. Capture build pins (the exact pinned `releases/m4` commit), first audio and interruption timings, the session and job ids, the `operation_ref` repeat returning the same session, the job of mode `session`, the owner's and another actor's readbacks, the payment reference and the Batteries ledger rows, the ending, and final spend. Confirm capacity returns and funding stops after hangup and after an abrupt disconnect.
-- Roll out behind an operator-controlled voice flag to one funded account. Enable more accounts after the checks pass. Disabling the flag rejects new calls and drains active ones within their original caps.
+- Roll out behind an operator-controlled voice flag, for every signed-in user. Disabling the flag rejects new calls and drains active ones within their original caps.
 
 ## Progress
 
@@ -77,7 +77,11 @@ Open: a typed image prompt (no paid text runner on the network today), a human l
 
 2026-12-15 — **The owner's price, and crashed calls.** A minute costs $0.08, in place of the $0.06 placeholder. A call that a crash cut off was billed from going live to the restart, up to its cap, however briefly it ran; it now costs nothing and takes nothing off the user's daily voice time (D32), which closes T11.
 
+2026-12-21 — **`CHATLPT_VOICE_USERS` is removed** (the owner). The open rollout is now `CHATLPT_VOICE_ENABLED` alone.
+
 ## Decision log
+
+2026-12-21 — No list of who may call (the owner). It chose the one funded account of the first rollout, and matched emails, which a company account does not have (D43). The flag, a call's cap, the daily voice time and each user's own allocation stay.
 
 Use one same-origin browser socket relayed by ChatLPT. This keeps the paid reservation and the runner's ephemeral secret inside the enterprise backend and gives the server authority over tool execution and spend. Use the runner-native spoken response pipeline. The upstream m4 pin is a required prerequisite for this release.
 

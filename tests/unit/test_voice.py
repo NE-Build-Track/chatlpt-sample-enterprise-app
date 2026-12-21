@@ -48,7 +48,6 @@ class Env:
 def policy(**overrides: Any) -> VoicePolicy:
     values: dict[str, Any] = {
         "enabled": True,
-        "users": frozenset(),
         "voice": "af_heart",
         "max_call_s": 120,
         "daily_seconds": 600,
@@ -124,14 +123,12 @@ def voice_messages(env: Env) -> list[Message]:
 
 
 # who may call
-async def test_availability_follows_the_flag_the_rollout_list_and_todays_time() -> None:
+async def test_availability_follows_the_flag_and_todays_time() -> None:
     off = await make_env(enabled=False)
     assert (await off.voice.availability(off.user)).enabled is False
-    listed = await make_env(users=frozenset({"someone-else@example.com"}))
-    assert (await listed.voice.availability(listed.user)).enabled is False
     with pytest.raises(AccessDenied):
-        await listed.voice.start(listed.user, listed.conversation.id)
-    on = await make_env(users=frozenset({"caller@example.com"}), daily_seconds=300, max_call_s=120)
+        await off.voice.start(off.user, off.conversation.id)
+    on = await make_env(daily_seconds=300, max_call_s=120)
     available = await on.voice.availability(on.user)
     assert available.available and available.max_duration_s == 120 and available.seconds_left_today == 300
     assert available.price is not None and available.price.per_minute == Decimal("0.08")
