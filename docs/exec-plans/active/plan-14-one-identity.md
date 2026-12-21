@@ -67,7 +67,15 @@ Each step is a commit, with its test written first.
 4. **A company account is its subject.**
    - The first sign-in makes a user whose id is the subject. Later ones read the user by that id.
    - The email the issuer sends moves from `issuer_links` to a new `users.company_email`. `users.email` keeps
-     its placeholder, `company+<id>@invalid`.
+     a placeholder, now `company+<SHA-256 of the subject>@invalid`. The store lower-cases every email and keeps
+     it unique, so with the subject itself in it, two that differ only in case would be one, and the second
+     person could not sign in. Tested in the store's contract suite with two such subjects: the in-memory fake
+     does not lower-case an email when it keeps a user, so a test on it alone would miss this.
+   - The allotment (`adapters/engine_actors.py`) takes any subject a sign-in takes. Its `operation_ref` becomes
+     `chatlpt-allot-<SHA-256 of the user's id>-<amount>`, and its `label` is cut to 200 characters. The engine
+     refuses either above 200, which a subject of more than 181 characters would pass. `actor_id` stays the
+     subject itself. Tested with a subject of 200 characters, and with two that differ only at the end: each
+     has its own reference, and the same one when asked again.
    - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go.
    - A subject longer than 200 characters, or with a control character, is refused at sign-in.
 5. **One revision for the schema.** `0005` makes the schema changes of steps 2, 4 and 6. It moves no row and
@@ -113,6 +121,8 @@ Each step is a commit, with its test written first.
 - With a company's accounts, a person's ChatLPT id, the engine's actor id on the website and the engine's actor
   id over MCP are one string: the subject of their token.
 - A reply on the website and a `chatlpt_ask` over MCP by one person are paid from one allocation.
+- Whoever can sign in can be allotted, also with a subject of 200 characters. Two people whose subjects differ
+  only in case each have an account and an allocation of their own.
 - No table, route, page or module maps a company account to a user. `issuer_links` and the Connect page are
   gone.
 - With its own accounts, a deployment has sign-up, password, Google and GitHub, and each user is paid for
@@ -141,6 +151,9 @@ and revoked the allocations of earlier test accounts.
 2026-12-21 — **The squash comes after the M4 work** (the owner), so it is out of this plan. Step 5 is one new
 revision, `0005`, without a `downgrade`.
 
+2026-12-21 — **Two gaps closed in step 4** (the owner), found by reading the plan against the code: a long
+subject could sign in and never pay, and two subjects that differ only in case shared one placeholder email.
+
 ## Decision log
 
 The owner's, 21 December 2026:
@@ -160,6 +173,10 @@ The owner's, 21 December 2026:
 - **The revisions are squashed after the M4 work, not in this plan.** Then one script makes the database,
   for ChatLPT as for builder-core, and the downgrade code goes. From the M5 release on, a schema change is a
   new revision, written and tested with care.
+- **The allotment's reference and the placeholder email carry a hash of the subject** (step 4). The reference
+  has to be the same for one person and amount and different for any other, and the placeholder has to be unique;
+  neither has to be read. The other choice for the first, refusing a subject of more than 181 characters at
+  sign-in, would turn good accounts away, at a limit that moves with the amount.
 - **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 10 and 11).
 
 Proposed here, for the owner's review:
