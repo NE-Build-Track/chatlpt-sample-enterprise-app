@@ -24,6 +24,7 @@ acceptance checks pass, in the same commit. Known shortcuts go to
 | [plan-11-mcp-server](exec-plans/active/plan-11-mcp-server.md) | ChatLPT from Claude Code, ChatGPT and other MCP apps | built; paid questions from Claude Code shown live; ChatGPT remains |
 | [plan-12-job-modes](exec-plans/active/plan-12-job-modes.md) | A job in every execution mode, and a user's page of their jobs (ISS-34) | built, D44 accepted; a paid picture, restarted while it was drawn, shown live on 2026-12-16 |
 | [plan-13-company-sign-in](exec-plans/completed/plan-13-company-sign-in.md) | Sign in with a company's own accounts, at any OpenID Connect issuer (ISS-33) | completed 2026-12-16, D43 accepted; checked against the local Keycloak, with a paid reply |
+| [plan-14-one-identity](exec-plans/active/plan-14-one-identity.md) | Own accounts or a company's, never both; with a company's, a person's id is the issuer's subject, on the website, in the engine and over MCP | written 2026-12-21; nothing built |
 
 Small changes do not need a plan; they need a test and a sentence in the commit.
 
