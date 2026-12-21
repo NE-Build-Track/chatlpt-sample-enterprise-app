@@ -67,42 +67,49 @@ Each step is a commit, with its test written first.
    - The email the issuer sends moves from `issuer_links` to a new `users.company_email`. `users.email` keeps
      its placeholder, `company+<id>@invalid`.
    - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go.
-   - One migration, `0005`, makes the schema changes of steps 2, 4 and 5. It moves no row: a deployment
-     starts on an empty database.
    - A subject longer than 200 characters, or with a control character, is refused at sign-in.
-5. **A database is one deployment's.** A one-row table records the accounts (`local` or `company`) and, for a
+5. **One script makes the database.**
+   - The four revisions (`0001` to `0004`) become one, written for an empty database, with the schema of
+     steps 2 and 4 and the table of step 6 in it. No revision before it is known, so a database made by an
+     earlier one does not start. Nothing is written to tell the two apart.
+   - No revision has a `downgrade`.
+   - `tests/store/test_durability.py` still holds the script to the declared schema. The tests that name a
+     revision (`tests/store/test_jobs_store.py`, `tests/unit/test_cli.py`) follow.
+   - `AGENTS.md` and `docs/RELIABILITY.md` say the rule: until M5 is released a schema change is made in
+     that one script, and from the release on it is a new revision, written and tested with care.
+6. **A database is one deployment's.** A one-row table records the accounts (`local` or `company`) and, for a
    company, the issuer. The row is written at the first start. A start that finds another refuses, changes
    nothing and says to use a new database.
-6. **MCP without the translation.**
+7. **MCP without the translation.**
    - The wrapper around the engine's token check keeps the engine's actor as it is. It still refuses a token
      of another tenant, one without `jobs.run`, and a disabled account, and it still gives the actor no
      permission in the engine (D39).
    - A person who uses MCP before the website gets their account then, as on the website.
    - The "not connected" actor and what the tools said about connecting go.
-7. **The Connect page goes:** its routes, its page, its link in the sidebar and its client code.
-8. **Docs.**
+8. **The Connect page goes:** its routes, its page, its link in the sidebar and its client code.
+9. **Docs.**
    - `docs/guides/enterprise-sign-in.md`: the settings, who a person is, what happens to a database, what an
      issuer must issue.
    - `docs/RELIABILITY.md`, `docs/SECURITY.md`, `docs/product-specs/chatlpt.md`, `README.md`,
      `deploy/.env.example` and `deploy/keycloak/compose.yaml`.
    - `docs/generated/` (`chatlpt gen-docs`).
    - The tech-debt tracker: MCP for local users, with the three ways to offer it and what would make us pay it.
-9. **A free run against the local Keycloak.** `scripts/verify_access.py` loses its Connect checks and gains
-   these:
-   - a person's id on the website and over MCP is their subject;
-   - two people see only their own conversations and jobs;
-   - another tenant's person gets nothing;
-   - a deployment with its own accounts refuses to start with MCP on.
-10. **Two paid jobs, on the owner's go-ahead** (see Money). As one person: a reply on the website and a
+10. **A free run against the local Keycloak.** `scripts/verify_access.py` loses its Connect checks and gains
+    these:
+    - a person's id on the website and over MCP is their subject;
+    - two people see only their own conversations and jobs;
+    - another tenant's person gets nothing;
+    - a deployment with its own accounts refuses to start with MCP on.
+11. **Two paid jobs, on the owner's go-ahead** (see Money). As one person: a reply on the website and a
     `chatlpt_ask` over MCP. Both are paid from one allocation, whose actor is the subject.
-11. **The owner's review of D46.**
+12. **The owner's review of D46.**
 
 ## Money
 
-- **Steps 1 to 9 pay nothing.**
-- **Step 10 pays for two jobs.** On 16 December a reply cost $0.0003095 retail and $0.000139 to the network.
+- **Steps 1 to 10 pay nothing.**
+- **Step 11 pays for two jobs.** On 16 December a reply cost $0.0003095 retail and $0.000139 to the network.
   Expect about $0.0003 to the network for the two, and stop at $0.05.
-- **Step 10 also moves money without spending it.** The person's first paid call allots them
+- **Step 11 also moves money without spending it.** The person's first paid call allots them
   `CHATLPT_USER_ALLOTMENT_USD` from the grant ($0.25 by default). It stays in their allocation.
 
 ## Acceptance
@@ -121,6 +128,7 @@ Each step is a commit, with its test written first.
   (D26).
 - The engine's source and its pin are unchanged.
 - The free run is committed. The paid run is committed with its cost.
+- One script makes the database, for an empty one only, and nothing in `src/` defines a `downgrade`.
 - The checks of `AGENTS.md` pass: tests with coverage, ruff, mypy, `check_docs.py`, `gen-docs --check` and the
   web checks.
 
@@ -135,6 +143,9 @@ earlier accounts. Three proposed choices are left for review.
 
 2026-12-21 — **Batteries starts on a new database too** (the owner). Out of the plan: the step that listed
 and revoked the allocations of earlier test accounts.
+
+2026-12-21 — **The revisions are squashed and `downgrade` goes** (the owner). Step 5 is new, and the later
+steps are renumbered.
 
 ## Decision log
 
@@ -151,16 +162,19 @@ The owner's, 21 December 2026:
 - **Every deployment is new.** That holds for builder-core, ChatLPT and the inference gateway alike, so no
   database, setting or account from before is carried over. The company accounts there are today are test
   accounts, and start again. Batteries starts on a new database too, so no allocation from before is there
-  to move or to revoke. Migrations are written with care once M5 is released, and not before.
-- **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 9 and 10).
+  to move or to revoke.
+- **One script for the database until M5 is released, and no downgrade.** ChatLPT's four revisions are
+  squashed, as builder-core's are to be. From the release on, a schema change is a new revision, written
+  and tested with care.
+- **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 10 and 11).
 
 Proposed here, for the owner's review:
 
-- **A database records its accounts and its issuer** (step 5). A subject is the person's only within one
+- **A database records its accounts and its issuer** (step 6). A subject is the person's only within one
   issuer. Pointed at another issuer, a database would give an account, with its history and its allocation, to
   whoever has the same subject there. This guards a new deployment whose issuer is changed later; it is not
   there for an earlier one.
-- **An account at the first use over MCP** (step 6). The other choice is to tell the person to open the
+- **An account at the first use over MCP** (step 7). The other choice is to tell the person to open the
   website first, which is the "not connected" answer this plan removes.
 - **The wrapper stays, without the translation.** The engine does not know a disabled ChatLPT account, and its
   own permissions would let a token spend with no charge in ChatLPT's books (D39).
