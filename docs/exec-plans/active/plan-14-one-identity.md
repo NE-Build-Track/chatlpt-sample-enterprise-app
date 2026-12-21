@@ -95,10 +95,7 @@ Each step is a commit, with its test written first.
    - a deployment with its own accounts refuses to start with MCP on.
 10. **Two paid jobs, on the owner's go-ahead** (see Money). As one person: a reply on the website and a
     `chatlpt_ask` over MCP. Both are paid from one allocation, whose actor is the subject.
-11. **The test accounts' allocations from before this plan.** They are not carried over, and what is left in
-    them is still theirs at Batteries. List them with what each has left, show the owner, and revoke those
-    the owner names.
-12. **The owner's review of D46.**
+11. **The owner's review of D46.**
 
 ## Money
 
@@ -107,8 +104,6 @@ Each step is a commit, with its test written first.
   Expect about $0.0003 to the network for the two, and stop at $0.05.
 - **Step 10 also moves money without spending it.** The person's first paid call allots them
   `CHATLPT_USER_ALLOTMENT_USD` from the grant ($0.25 by default). It stays in their allocation.
-- **Step 11 moves money back.** Revoking an allocation returns what is left in it to the grant. Nothing is
-  revoked before the owner has seen the list.
 
 ## Acceptance
 
@@ -138,6 +133,9 @@ choices of this plan are not the owner's yet and are listed there for review.
 `CHATLPT_SIGN_IN`, the row a database from before was given at its first start, and a migration that kept
 earlier accounts. Three proposed choices are left for review.
 
+2026-12-21 — **Batteries starts on a new database too** (the owner). Out of the plan: the step that listed
+and revoked the allocations of earlier test accounts.
+
 ## Decision log
 
 The owner's, 21 December 2026:
@@ -152,7 +150,8 @@ The owner's, 21 December 2026:
   MCP for local users is written down and left for a later release.
 - **Every deployment is new.** That holds for builder-core, ChatLPT and the inference gateway alike, so no
   database, setting or account from before is carried over. The company accounts there are today are test
-  accounts, and start again.
+  accounts, and start again. Batteries starts on a new database too, so no allocation from before is there
+  to move or to revoke. Migrations are written with care once M5 is released, and not before.
 - **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 9 and 10).
 
 Proposed here, for the owner's review:
