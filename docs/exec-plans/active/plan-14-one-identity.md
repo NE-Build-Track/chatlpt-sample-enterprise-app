@@ -7,6 +7,9 @@ everywhere. With a company's accounts that id is the issuer's subject, which is 
 nothing maps one to the other. The owner decided this on 21 December 2026, while reviewing the open threads on
 builder-core #106. It amends D39 and D43.
 
+Every deployment is taken to be new and to follow these rules, so nothing here carries an earlier database or
+an earlier setting over (the owner, 21 December).
+
 | | Own accounts (local) | A company's accounts |
 | --- | --- | --- |
 | Chosen by | `LPB_AUTH` without `jwt` | `LPB_AUTH=jwt` |
@@ -31,7 +34,7 @@ Out of scope:
 - MCP for local users. It needs something that issues tokens for them: ChatLPT as its own issuer, personal
   access tokens, or an issuer shipped with the deployment. It goes on the tech-debt tracker, for a later
   release.
-- Carrying existing company accounts over. They start again (the owner, 21 December).
+- A deployment or a database from before this plan. There is no way up from one: it starts again.
 - An issuer that gives a person another subject in each client, such as Microsoft Entra ID. `LPB_JWT_ACTOR_CLAIM`
   stays `sub`.
 
@@ -47,15 +50,13 @@ Each step is a commit, with its test written first.
    - The session cookie, the admin routes that take a user's id in the path, and `chatlpt make-admin` take the
      string. A path takes it percent-encoded: a subject with `/`, `|`, `%` or a character outside ASCII is
      tested.
-   - A migration widens `users.id` and the seven `user_id` columns from 36 characters to 200.
-   - Local ids are still made as UUIDs, so nothing a local deployment stores changes.
+   - `users.id` and the seven `user_id` columns hold 200 characters, where they held 36.
+   - A local id is still a UUID that ChatLPT makes, written as text.
    - A structure test refuses `user_id: UUID` in `src/`, and says to use `UserId`.
 3. **`LPB_AUTH` chooses the accounts.**
    - `Settings.sign_in` goes. `jwt` in the engine's `LPB_AUTH` means a company's accounts; the checks of
      `runtime/company.py` still require it alone, with the issuer, the tenant and ChatLPT's client.
    - Refused at start, each naming what to set:
-     - `CHATLPT_SIGN_IN` set at all (it would be ignored, and an old `local` beside `LPB_AUTH=jwt` would
-       turn into a company deployment without a word);
      - a company setting (`LPB_JWT_*`, `CHATLPT_ISSUER_CLIENT_*`) without `LPB_AUTH=jwt`;
      - `CHATLPT_MCP_ENABLED` without `LPB_AUTH=jwt`.
    - The start-up log says which accounts the deployment has (`auth.accounts`).
@@ -65,12 +66,13 @@ Each step is a commit, with its test written first.
    - The first sign-in makes a user whose id is the subject. Later ones read the user by that id.
    - The email the issuer sends moves from `issuer_links` to a new `users.company_email`. `users.email` keeps
      its placeholder, `company+<id>@invalid`.
-   - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go. A migration drops the table
-     and deletes no user, conversation or usage record.
+   - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go.
+   - One migration, `0005`, makes the schema changes of steps 2, 4 and 5. It moves no row: a deployment
+     starts on an empty database.
    - A subject longer than 200 characters, or with a control character, is refused at sign-in.
 5. **A database is one deployment's.** A one-row table records the accounts (`local` or `company`) and, for a
-   company, the issuer. A start that finds another refuses, changes nothing and says to use a new database. A
-   database from before this plan is given its row at the first start.
+   company, the issuer. The row is written at the first start. A start that finds another refuses, changes
+   nothing and says to use a new database.
 6. **MCP without the translation.**
    - The wrapper around the engine's token check keeps the engine's actor as it is. It still refuses a token
      of another tenant, one without `jobs.run`, and a disabled account, and it still gives the actor no
@@ -93,8 +95,9 @@ Each step is a commit, with its test written first.
    - a deployment with its own accounts refuses to start with MCP on.
 10. **Two paid jobs, on the owner's go-ahead** (see Money). As one person: a reply on the website and a
     `chatlpt_ask` over MCP. Both are paid from one allocation, whose actor is the subject.
-11. **The earlier company accounts' allocations.** List them with what each has left, show the owner, and
-    revoke those the owner names.
+11. **The test accounts' allocations from before this plan.** They are not carried over, and what is left in
+    them is still theirs at Batteries. List them with what each has left, show the owner, and revoke those
+    the owner names.
 12. **The owner's review of D46.**
 
 ## Money
@@ -109,15 +112,14 @@ Each step is a commit, with its test written first.
 
 ## Acceptance
 
-- No setting names the accounts but `LPB_AUTH`. A deployment that still sets `CHATLPT_SIGN_IN` does not start,
-  and the message names `LPB_AUTH`.
+- No setting names the accounts but `LPB_AUTH`. `CHATLPT_SIGN_IN` is read nowhere.
 - With a company's accounts, a person's ChatLPT id, the engine's actor id on the website and the engine's actor
   id over MCP are one string: the subject of their token.
 - A reply on the website and a `chatlpt_ask` over MCP by one person are paid from one allocation.
 - No table, route, page or module maps a company account to a user. `issuer_links` and the Connect page are
   gone.
-- With its own accounts, a deployment works as before this plan: the same ids, the same allocations, sign-up,
-  password, Google and GitHub. With `CHATLPT_MCP_ENABLED` it does not start.
+- With its own accounts, a deployment has sign-up, password, Google and GitHub, and each user is paid for
+  from their own allocation. With `CHATLPT_MCP_ENABLED` it does not start.
 - A database made for one issuer does not start with another, nor with the other kind of accounts.
 - A person of another tenant gets no account, no session, nothing on the website and nothing over MCP.
 - A user sees no field that names a network cost (D42), and admin rights come only from `chatlpt make-admin`
@@ -132,6 +134,10 @@ Each step is a commit, with its test written first.
 2026-12-21 — **Plan written, nothing built.** The owner's decisions of the day are in the decision log. Five
 choices of this plan are not the owner's yet and are listed there for review.
 
+2026-12-21 — **No way up from an earlier deployment** (the owner). Out of the plan: the refusal of a set
+`CHATLPT_SIGN_IN`, the row a database from before was given at its first start, and a migration that kept
+earlier accounts. Three proposed choices are left for review.
+
 ## Decision log
 
 The owner's, 21 December 2026:
@@ -144,21 +150,17 @@ The owner's, 21 December 2026:
   `LPB_AUTH` already says whether the engine checks an issuer's tokens.
 - **MCP needs a company's accounts.** An MCP app signs a person in at an issuer, and a local account has none.
   MCP for local users is written down and left for a later release.
-- **Existing company accounts start again.** They are test accounts; moving their rows and their allocations
-  would cost more than it keeps.
+- **Every deployment is new.** That holds for builder-core, ChatLPT and the inference gateway alike, so no
+  database, setting or account from before is carried over. The company accounts there are today are test
+  accounts, and start again.
 - **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 9 and 10).
 
 Proposed here, for the owner's review:
 
-- **A set `CHATLPT_SIGN_IN` refuses the start.** Ignoring it would turn a deployment that has `local` beside
-  `LPB_AUTH=jwt` (own accounts, with MCP) into a company deployment, with its local users shut out and nothing
-  said.
 - **A database records its accounts and its issuer** (step 5). A subject is the person's only within one
   issuer. Pointed at another issuer, a database would give an account, with its history and its allocation, to
-  whoever has the same subject there.
-- **The migration deletes nothing.** A company account from before stays in an upgraded database, with its
-  conversations and its usage records, and nobody can sign in to it. The usage records are the retail books.
-  The guide says to give a company deployment a new database.
+  whoever has the same subject there. This guards a new deployment whose issuer is changed later; it is not
+  there for an earlier one.
 - **An account at the first use over MCP** (step 6). The other choice is to tell the person to open the
   website first, which is the "not connected" answer this plan removes.
 - **The wrapper stays, without the translation.** The engine does not know a disabled ChatLPT account, and its
