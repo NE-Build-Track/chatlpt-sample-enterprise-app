@@ -35,6 +35,8 @@ Out of scope:
   access tokens, or an issuer shipped with the deployment. It goes on the tech-debt tracker, for a later
   release.
 - A deployment or a database from before this plan. There is no way up from one: it starts again.
+- Squashing the revisions into one script. That comes after the M4 work, for ChatLPT as for builder-core,
+  and the `downgrade` functions go with it.
 - An issuer that gives a person another subject in each client, such as Microsoft Entra ID. `LPB_JWT_ACTOR_CLAIM`
   stays `sub`.
 
@@ -68,15 +70,8 @@ Each step is a commit, with its test written first.
      its placeholder, `company+<id>@invalid`.
    - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go.
    - A subject longer than 200 characters, or with a control character, is refused at sign-in.
-5. **One script makes the database.**
-   - The four revisions (`0001` to `0004`) become one, written for an empty database, with the schema of
-     steps 2 and 4 and the table of step 6 in it. No revision before it is known, so a database made by an
-     earlier one does not start. Nothing is written to tell the two apart.
-   - No revision has a `downgrade`.
-   - `tests/store/test_durability.py` still holds the script to the declared schema. The tests that name a
-     revision (`tests/store/test_jobs_store.py`, `tests/unit/test_cli.py`) follow.
-   - `AGENTS.md` and `docs/RELIABILITY.md` say the rule: until M5 is released a schema change is made in
-     that one script, and from the release on it is a new revision, written and tested with care.
+5. **One revision for the schema.** `0005` makes the schema changes of steps 2, 4 and 6. It moves no row and
+   has no `downgrade`.
 6. **A database is one deployment's.** A one-row table records the accounts (`local` or `company`) and, for a
    company, the issuer. The row is written at the first start. A start that finds another refuses, changes
    nothing and says to use a new database.
@@ -128,7 +123,6 @@ Each step is a commit, with its test written first.
   (D26).
 - The engine's source and its pin are unchanged.
 - The free run is committed. The paid run is committed with its cost.
-- One script makes the database, for an empty one only, and nothing in `src/` defines a `downgrade`.
 - The checks of `AGENTS.md` pass: tests with coverage, ruff, mypy, `check_docs.py`, `gen-docs --check` and the
   web checks.
 
@@ -144,8 +138,8 @@ earlier accounts. Three proposed choices are left for review.
 2026-12-21 — **Batteries starts on a new database too** (the owner). Out of the plan: the step that listed
 and revoked the allocations of earlier test accounts.
 
-2026-12-21 — **The revisions are squashed and `downgrade` goes** (the owner). Step 5 is new, and the later
-steps are renumbered.
+2026-12-21 — **The squash comes after the M4 work** (the owner), so it is out of this plan. Step 5 is one new
+revision, `0005`, without a `downgrade`.
 
 ## Decision log
 
@@ -163,9 +157,9 @@ The owner's, 21 December 2026:
   database, setting or account from before is carried over. The company accounts there are today are test
   accounts, and start again. Batteries starts on a new database too, so no allocation from before is there
   to move or to revoke.
-- **One script for the database until M5 is released, and no downgrade.** ChatLPT's four revisions are
-  squashed, as builder-core's are to be. From the release on, a schema change is a new revision, written
-  and tested with care.
+- **The revisions are squashed after the M4 work, not in this plan.** Then one script makes the database,
+  for ChatLPT as for builder-core, and the downgrade code goes. From the M5 release on, a schema change is a
+  new revision, written and tested with care.
 - **Now, and not after M5.** The evidence for company sign-in is run again on this plan (steps 10 and 11).
 
 Proposed here, for the owner's review:
