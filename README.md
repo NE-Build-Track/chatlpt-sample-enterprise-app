@@ -8,7 +8,7 @@
 [![shadcn/ui](https://img.shields.io/badge/components-shadcn%2Fui-000000)](https://ui.shadcn.com/)
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](web/tsconfig.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml)
-[![livepeer-builder v0.4.0](https://img.shields.io/badge/livepeer--builder-v0.4.0%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
+[![livepeer-builder v0.4.3](https://img.shields.io/badge/livepeer--builder-v0.4.3%20(embedded)-00EB88)](https://github.com/NE-Build-Track/livepeer-builder-core)
 [![Model](https://img.shields.io/badge/model-Qwen3.8--27B%20on%20Livepeer-FF6A00)](docs/references/orchestrators.md)
 [![Status](https://img.shields.io/badge/status-alpha%20%C2%B7%20streaming%20%2B%20images%20live-orange)](docs/PLANS.md)
 [![Agent-first](https://img.shields.io/badge/built-agent--first-8A2BE2)](docs/references/harness-engineering.md)
@@ -80,7 +80,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Assumption | Decision |
 | --- | --- |
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
-| builder-core is pinned by commit to `v0.4.0`, `releases/m4` at `898d4c6` (costs found by payment id; persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
+| builder-core is pinned by commit to `v0.4.3`'s candidate, `1b26324` (one first migration on an empty database; costs found by payment id; persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |

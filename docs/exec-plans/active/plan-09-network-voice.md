@@ -59,7 +59,7 @@ Extend the existing wholesale and retail books for voice. Reconcile network fees
 
 2026-12-08 — Reviewed the sample app, its voice backlog, the Livepeer WebSocket client and ComfyStream protocol.
 
-2026-12-08 — **Step 0 done.** Pinned `releases/m4` at `012a5e6`; the lock and the installed package agree. The m4 audit found `per_application` gone (builder-core D82), so each user now pays from their own allocation, allotted from the grant (D31, the owner's choice). The engine migration `0006` to `0022` was rehearsed on a copy (47 jobs kept), verified and restored with `lpb backup/verify/restore`; [RELIABILITY](../../RELIABILITY.md#upgrading-the-engine) records the procedure. ChatLPT's `0002` (voice) was rehearsed on a copy of the local database: 62 messages kept.
+2026-12-08 — **Step 0 done.** Pinned `releases/m4` at `012a5e6`; the lock and the installed package agree. The m4 audit found `per_application` gone (builder-core D82), so each user now pays from their own allocation, allotted from the grant (D31, the owner's choice). The engine migration `0006` to `0022` was rehearsed on a copy (47 jobs kept), verified and restored with `lpb backup/verify/restore`; [RELIABILITY](../../RELIABILITY.md#upgrading) records the procedure. ChatLPT's `0002` (voice) was rehearsed on a copy of the local database: 62 messages kept.
 
 2026-12-08 — **Step 1 done** through the engine's sessions, not a gateway adapter (D32): open, mint, upgrade, one transcription and one spoken reply, held 45 s, closed. [Evidence](../../references/evidence/2026-12-08-voice-calls.md).
 
