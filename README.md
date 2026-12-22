@@ -80,7 +80,7 @@ Each is a numbered decision in [docs/design-docs/decisions.md](docs/design-docs/
 | Assumption | Decision |
 | --- | --- |
 | Streaming is required, and is designed generically for builder-core, not patched into this app | D1, D20 |
-| builder-core is pinned by commit to `v0.4.3`'s candidate, `1b26324` (one first migration on an empty database; costs found by payment id; persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
+| builder-core is pinned to the release `v0.4.3`, from PyPI (one first migration on an empty database; costs found by payment id; persistent sessions and the WebSocket relay, per-actor payment, tenants named by their grant, a job's `recovery`) | D2 |
 | Each user is an engine actor with their own allocation, allotted from ChatLPT's grant before their first paid call; the app tracks tokens per user; both books are kept | D31 (supersedes D3) |
 | Retail prices are Alibaba Cloud's international list prices for Qwen3.8-27B, recorded in-repo with a date | D4 |
 | Email/password accounts in SQLite, self-signup open; Google (OIDC) and GitHub (OAuth 2.0) optional | D5, D6 |

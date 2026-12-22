@@ -1,7 +1,7 @@
 # livepeer-builder (embedded)
 
-Pinned to **`v0.4.3`'s candidate** of `NE-Build-Track/livepeer-builder-core`, `tasks/mz/one-migration` at commit
-`1b26324` (2026-12-22; D2). Its database starts empty, at migration `0100`, and it refuses a database an earlier
+Pinned to the release **`v0.4.3`** of `NE-Build-Track/livepeer-builder-core` (`357f8fe`), from PyPI
+(2026-12-22; D2). Its database starts empty, at migration `0100`, and it refuses a database an earlier
 release made (builder-core D90; [RELIABILITY](../RELIABILITY.md#upgrading)). The pins before it, and what each
 changed for ChatLPT, are in D2 ([decisions](../design-docs/decisions.md)). Source of truth: that repository's
 `ARCHITECTURE.md`, `docs/contracts/engine.md`, `docs/design-docs/extending-the-engine.md`.
