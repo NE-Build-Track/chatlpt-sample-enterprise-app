@@ -6,7 +6,6 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from chatlpt.contracts import (
@@ -25,8 +24,6 @@ from chatlpt.contracts import (
 )
 from chatlpt.protocols import AppStore
 from chatlpt.store import SqlStore
-from chatlpt.store.migrate import upgrade
-from chatlpt.store.sql import create_engine
 from tests.store.test_contract import NOW, user
 
 PRICE = Money(amount=Decimal("0.005"))
@@ -278,39 +275,3 @@ async def test_a_reply_a_restart_cut_off_is_uncertain(app_store: AppStore) -> No
     left = await app_store.get_message(cut.id)
     assert left is not None and (left.state, left.error) == ("uncertain", "cut off")
     assert await app_store.get_message(whole.id) == whole and await app_store.get_message(failed.id) == failed
-
-
-async def test_the_migration_keeps_every_message_picture_and_charge(tmp_path: Path) -> None:
-    """A remade ``messages`` table would take the rows of ``images`` with it."""
-    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path}/old.db")
-    insert = [
-        "INSERT INTO users (id, email, created_at) VALUES ('u', 'a@example.com', '2026-12-01 00:00:00')",
-        "INSERT INTO conversations (id, user_id, title, created_at, updated_at) "
-        "VALUES ('c', 'u', 't', '2026-12-01 00:00:00', '2026-12-01 00:00:00')",
-        "INSERT INTO messages (id, conversation_id, role, content, state, created_at) "
-        "VALUES ('m', 'c', 'assistant', 'hi', 'complete', '2026-12-01 00:00:00')",
-        "INSERT INTO images (id, message_id, conversation_id, user_id, prompt, image_size, width, height, "
-        "content_type, size_bytes, path, created_at) "
-        "VALUES ('i', 'm', 'c', 'u', 'p', 's', 1, 1, 'image/png', 1, 'i.png', '2026-12-01 00:00:00')",
-        "INSERT INTO usage_records (message_id, user_id, conversation_id, prompt_tokens, completion_tokens, "
-        "retail_usd, created_at) VALUES ('m', 'u', 'c', 3, 4, '0.0007', '2026-12-01 00:00:00')",
-    ]
-    try:
-        await upgrade(engine, "0003")
-        async with engine.begin() as conn:
-            for statement in insert:
-                await conn.execute(text(statement))
-        await upgrade(engine)
-        async with engine.begin() as conn:
-            for count in (
-                "SELECT count(*) FROM messages",
-                "SELECT count(*) FROM images",
-                "SELECT count(*) FROM usage_records",
-            ):
-                assert (await conn.execute(text(count))).scalar_one() == 1
-            kept = (await conn.execute(text("SELECT retail_usd, conversation_id FROM usage_records"))).one()
-            assert tuple(kept) == ("0.0007", "c")
-            indexes = (await conn.execute(text("PRAGMA index_list('usage_records')"))).mappings().all()
-        assert {"ix_usage_user_created", "ix_usage_conversation"} <= {i["name"] for i in indexes}
-    finally:
-        await engine.dispose()

@@ -10,7 +10,7 @@ components themselves), all built from upstream `livepeer/*`:
 | `discovery` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-discovery`, static mode, list in `deploy/config/discovery.toml` | `7fafb26d98e8d767645896ca5b585e8b33e89ee7` (v1.0.13, the same image as the signer; was `eee09c4`, and `f45d83f` before it) |
 
 Since 19 December 2026 the signer and discovery run one node image, v1.0.13 (`7fafb26`), and Batteries is
-`3ce0471` (v0.0.3 and three commits): builder-core `v0.4.0`'s dev-stack pins, the pin of D2 (D9: the same
+`3ce0471` (v0.0.3 and three commits): builder-core `v0.4.3`'s dev-stack pins, the pin of D2 (D9: the same
 pins as builder-core's dev stack). From 18 November they were v1.0.7 and `03bc9fb`. The configuration
 files did not change with them. Both need the `unsafe@` prefix on a bind that is not loopback
 (`deploy/config/signer.toml`, `clearinghouse.toml`). v1.0.13 has livepeer/node#120, which cut the signer's
@@ -57,15 +57,9 @@ The app reads `CHATLPT_TENANT_ID`, `LPB_DISCOVERY_URL=http://discovery:8939/disc
 `deploy/compose.yaml`), `LPB_SIGNER_URL=http://clearinghouse:8937`,
 `LPB_BATTERIES_URL=http://clearinghouse:8081`, `LPB_BATTERIES_TOKEN` (the engine credential, which may
 create and fund allocations and keys), `LPB_SECRET_KEY` and
-`LPB_DATABASE_URL=sqlite+aiosqlite:////data/livepeer-builder.db`. `LPB_ALLOCATION_MODE`,
-`LPB_SHARED_PAYMENT_KEY` and `LPB_SHARED_ALLOCATION_ID` are no longer read; the old shared allocation
-stays in Batteries with what it had left.
+`LPB_DATABASE_URL=sqlite+aiosqlite:////data/livepeer-builder.db`.
 
-A deployment bootstrapped before D31 already has a grant: the old `first-run.sh` wrote its id to
-`CHATLPT_GRANT_ID`. To upgrade it, back up as in [RELIABILITY](../RELIABILITY.md#upgrading-the-engine),
-set `CHATLPT_TENANT_ID` to that id by hand (do not run `first-run.sh` again, which would create a second
-grant), and fund the grant: the old bootstrap gave the whole amount to the shared allocation, so the grant
-may have nothing left to allot. Without `CHATLPT_TENANT_ID` the app starts with the engine off.
+Without `CHATLPT_TENANT_ID` the app starts with the engine off.
 
 ## Running as an enterprise worker (D34)
 

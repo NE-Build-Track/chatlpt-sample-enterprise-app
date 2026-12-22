@@ -1,17 +1,16 @@
-"""The baseline schema: users, identities, conversations, messages, images, the usage ledger, model info.
+"""The whole schema of ``chatlpt.db``. A database starts here, empty (D47).
 
-ChatLPT started over on 20 October 2026 with a fresh database, so the first four migrations were
-folded into this one (D28). Network cost is not stored: it is read from the engine (D29). Later
-schema changes add migrations on top of it.
+The first migration is ``0100``, as builder-core's is. A later schema change adds a script on top of it,
+``0101`` and on. There is no downgrade: the way back is the backup taken before an upgrade.
 
-Revision ID: 0001
+Revision ID: 0100
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0001"
+revision = "0100"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -75,6 +74,9 @@ def upgrade() -> None:
         sa.Column("dropped_turns", sa.Integer, nullable=True),
         sa.Column("error", sa.Text, nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("voice_call_id", sa.String(36), nullable=True),
+        sa.Column("failure_category", sa.String(32), nullable=True),
+        sa.Column("failure_recovery", sa.String(32), nullable=True),
     )
     op.create_index("ix_messages_conversation_created", "messages", ["conversation_id", "created_at"])
     op.create_table(
@@ -82,7 +84,7 @@ def upgrade() -> None:
         sa.Column("message_id", sa.String(36), primary_key=True),
         sa.Column("kind", sa.String(8), nullable=False, server_default="chat"),
         sa.Column("user_id", sa.String(36), nullable=False),
-        sa.Column("conversation_id", sa.String(36), nullable=False),
+        sa.Column("conversation_id", sa.String(36), nullable=True),
         sa.Column("job_id", sa.String(36), nullable=True),
         sa.Column("prompt_tokens", sa.Integer, nullable=False),
         sa.Column("completion_tokens", sa.Integer, nullable=False),
@@ -124,16 +126,55 @@ def upgrade() -> None:
         sa.Column("max_model_len", sa.Integer, nullable=False),
         sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
     )
-
-
-def downgrade() -> None:
-    for table in (
-        "model_info",
-        "images",
-        "usage_records",
-        "messages",
-        "conversations",
-        "identities",
-        "users",
-    ):
-        op.drop_table(table)
+    op.create_table(
+        "voice_calls",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("user_id", sa.String(36), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("conversation_id", sa.String(36), nullable=False),
+        sa.Column("state", sa.String(16), nullable=False),
+        sa.Column("ending", sa.String(32), nullable=True),
+        sa.Column("session_id", sa.String(36), nullable=True),
+        sa.Column("max_duration_s", sa.Integer, nullable=False),
+        sa.Column("voice", sa.String(64), nullable=False),
+        sa.Column("first_audio_ms", sa.Integer, nullable=True),
+        sa.Column("retail_usd", sa.String(64), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("live_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_voice_calls_user", "voice_calls", ["user_id", "created_at"])
+    op.create_index("ix_voice_calls_state", "voice_calls", ["state"])
+    op.create_table(
+        "issuer_links",
+        sa.Column("issuer", sa.String(255), primary_key=True),
+        sa.Column("subject", sa.String(200), primary_key=True),
+        sa.Column("user_id", sa.String(36), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("email", sa.String(320), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    op.create_index("ix_issuer_links_user", "issuer_links", ["issuer", "user_id"], unique=True)
+    op.create_table(
+        "background_pictures",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("user_id", sa.String(36), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("prompt", sa.Text, nullable=False),
+        sa.Column("state", sa.String(16), nullable=False),
+        sa.Column("asks", sa.Integer, nullable=False),
+        sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("job_id", sa.String(36), nullable=True),
+        sa.Column("price_usd", sa.String(64), nullable=False),
+        sa.Column("retail_usd", sa.String(64), nullable=True),
+        sa.Column("failure_category", sa.String(32), nullable=True),
+        sa.Column("failure_recovery", sa.String(32), nullable=True),
+        sa.Column("failure_message", sa.Text, nullable=True),
+        sa.Column("path", sa.String(255), nullable=True),
+        sa.Column("content_type", sa.String(64), nullable=True),
+        sa.Column("width", sa.Integer, nullable=True),
+        sa.Column("height", sa.Integer, nullable=True),
+        sa.Column("expired_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_background_pictures_user", "background_pictures", ["user_id", "created_at"])
+    op.create_index("ix_background_pictures_ended", "background_pictures", ["ended_at"])

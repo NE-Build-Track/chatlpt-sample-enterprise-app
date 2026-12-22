@@ -131,8 +131,7 @@ claude mcp login chatlpt
 
 Two SQLite files on the `/data` volume: `chatlpt.db` and `livepeer-builder.db`, both in WAL mode.
 Deleting a chat deletes its pictures' files from `/data/images` after its rows. A file that could not be deleted is logged
-(`images.delete_failed`) and stays: retention finds files by their rows. So do the files of chats deleted before 16 December
-2026, when only the rows went.
+(`images.delete_failed`) and stays: retention finds files by their rows.
 The network book lives only in `livepeer-builder.db` (D29): back both up together, and keep the
 engine's retention (`LPB_RETENTION_*`) off, or old replies lose their network cost. The exception is
 `LPB_RETENTION_RESULTS_DAYS` (default 7): how long the engine keeps a background picture's answer. ChatLPT
@@ -140,20 +139,19 @@ collects it within seconds, so it matters only when ChatLPT is down for longer t
 Back up by copying both while stopped, or with `sqlite3 .backup`. Alembic migrations run at startup
 (`CHATLPT_AUTO_MIGRATE`, default on) or explicitly with `chatlpt migrate`.
 
-### Upgrading the engine
+### Upgrading
 
-Before moving the builder-core pin across engine migrations (`v0.4.0` migrates up to `0027`), with
-the app stopped:
+Both databases start empty, at migration `0100` (D47, builder-core D90). A database an earlier release made is
+refused at the start, with a message that says so, and is left as it is: start with a new `/data` volume, and
+with a new Batteries volume, since the two belong together.
 
-1. `lpb backup /data/livepeer-builder.pre-<rev>.db` and copy `chatlpt.db` beside it.
-2. `lpb verify /data/livepeer-builder.pre-<rev>.db` must print the old revision.
+A later release may add a migration on top. Before moving to one, with the app stopped:
+
+1. `lpb backup /data/livepeer-builder.pre-<version>.db` and copy `chatlpt.db` beside it.
+2. `lpb verify /data/livepeer-builder.pre-<version>.db` must print the revision the engine is at.
 3. Start the new image; migrations run at startup. `lpb revision` must say `up_to_date: true`.
 4. To roll back: stop the app, run the old image's `lpb restore --yes <backup>`, put the old `chatlpt.db`
-   back, and start the old image.
-
-Rehearsed on 8 December 2026 at builder-core `012a5e6`, on a copy of a dev database at `0006` with 47
-jobs: `0006` → `0022` kept every job and attempt; the backup verified at `0006` and restored to `0006`.
-The pin's migration head is `0027` since `v0.4.0` (2026-12-19); no rehearsal of `0022` to `0027` is recorded here.
+   back, and start the old image. No migration has a downgrade.
 
 ### Background pictures and restarts
 

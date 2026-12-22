@@ -27,7 +27,7 @@ an earlier setting over (the owner, 21 December).
 - **MCP needs a company's accounts.** The Connect page goes with it, because it only linked a local user to a
   company account.
 - **A database is made for one way of signing in and one issuer.** It refuses to start for another.
-- **The engine is unchanged,** and so is its pin (`v0.4.0`).
+- **The engine is unchanged,** and so is its pin (D2).
 
 Out of scope:
 
@@ -78,7 +78,7 @@ Each step is a commit, with its test written first.
      has its own reference, and the same one when asked again.
    - `issuer_links`, `IssuerLinkStore`, `services/links.py` and their fakes go.
    - A subject longer than 200 characters, or with a control character, is refused at sign-in.
-5. **One revision for the schema.** `0005` makes the schema changes of steps 2, 4 and 6. It moves no row and
+5. **One revision for the schema.** `0101` makes the schema changes of steps 2, 4 and 6. It moves no row and
    has no `downgrade`.
 6. **A database is one deployment's.** A one-row table records the accounts (`local` or `company`) and, for a
    company, the issuer. The row is written at the first start. A start that finds another refuses, changes
@@ -153,6 +153,8 @@ revision, `0005`, without a `downgrade`.
 
 2026-12-21 — **Two gaps closed in step 4** (the owner), found by reading the plan against the code: a long
 subject could sign in and never pay, and two subjects that differ only in case shared one placeholder email.
+
+2026-12-22 — **The squash is done, before this plan** (D47). The first revision is `0100`, so step 5's is `0101`.
 
 ## Decision log
 

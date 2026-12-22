@@ -25,10 +25,10 @@ dependencies = [
     "joserfc>=1.8",  # the company sign-in's ID token (D43); authlib brings it
     "httpx>=0.27",
     "httpx2>=2.18",  # authlib's client when installed, and the MCP SDK installs it; oauth.py must use the same
-    # D2: v0.4.0, releases/m4 at 898d4c6 (2026-12-19: costs by payment id, builder-core ISS-49; before it
-    # per-actor payment, D31; a job's recovery, ISS-28; persistent sessions and the WebSocket relay, ISS-27).
+    # D2: v0.4.3's candidate, tasks/mz/one-migration at 1b26324 (2026-12-22: one first migration, 0100, on an empty
+    # database, builder-core D90). It moves to the tag v0.4.3 once that is made.
     # Pinned by commit, so the lock cannot move.
-    "livepeer-builder[mcp] @ git+https://github.com/NE-Build-Track/livepeer-builder-core.git@898d4c6b5be8ca644cbd3033fca2b8350f1a5e1a",
+    "livepeer-builder[mcp] @ git+https://github.com/NE-Build-Track/livepeer-builder-core.git@1b26324dbc87d380dcbf7c9678094533df27841f",
 ]
 
 [project.scripts]
