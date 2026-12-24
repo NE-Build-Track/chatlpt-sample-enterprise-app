@@ -25,9 +25,9 @@ dependencies = [
     "joserfc>=1.8",  # the company sign-in's ID token (D43); authlib brings it
     "httpx>=0.27",
     "httpx2>=2.18",  # authlib's client when installed, and the MCP SDK installs it; oauth.py must use the same
-    # D2: the release v0.4.3, from PyPI (2026-12-22: one first migration, 0100, on an empty database, builder-core D90).
+    # D2: the release v0.5.0, from PyPI (2026-12-24). Its database is v0.4.3's: one migration, 0100 (builder-core D90).
     # Pinned exactly; uv.lock holds its hashes.
-    "livepeer-builder[mcp]==0.4.3",
+    "livepeer-builder[mcp]==0.5.0",
 ]
 
 [project.scripts]
