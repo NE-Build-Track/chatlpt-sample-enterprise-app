@@ -10,8 +10,9 @@ components themselves), all built from upstream `livepeer/*`:
 | `discovery` | `livepeer/node`, `docker/Dockerfile`, binary `livepeer-discovery`, static mode, list in `deploy/config/discovery.toml` | `7fafb26d98e8d767645896ca5b585e8b33e89ee7` (v1.0.13, the same image as the signer; was `eee09c4`, and `f45d83f` before it) |
 
 Since 19 December 2026 the signer and discovery run one node image, v1.0.13 (`7fafb26`), and Batteries is
-`3ce0471` (v0.0.3 and three commits): builder-core `v0.4.3`'s dev-stack pins, the pin of D2 (D9: the same
-pins as builder-core's dev stack). From 18 November they were v1.0.7 and `03bc9fb`. The configuration
+`3ce0471` (v0.0.3 and three commits): builder-core `v0.4.3`'s dev-stack pins (D9: the same pins as builder-core's dev stack).
+`v0.5.0`, the pin of D2 since 24 December, moved its dev stack to node v1.0.14 and Batteries v0.0.4; this
+stack has not followed yet. From 18 November they were v1.0.7 and `03bc9fb`. The configuration
 files did not change with them. Both need the `unsafe@` prefix on a bind that is not loopback
 (`deploy/config/signer.toml`, `clearinghouse.toml`). v1.0.13 has livepeer/node#120, which cut the signer's
 background chain reads: v1.0.7 made about 28 RPC requests every 5 seconds with no jobs running, and

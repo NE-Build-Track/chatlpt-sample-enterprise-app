@@ -57,6 +57,12 @@ ENGINE_TOOLS = (
     "get_job_cost",
     "get_job_result",
     "list_jobs",
+    # since v0.5.0: an engine's paid session with an app
+    "open_session",
+    "call_session",
+    "get_session",
+    "list_sessions",
+    "close_session",
 )
 
 INSTRUCTIONS = """\
